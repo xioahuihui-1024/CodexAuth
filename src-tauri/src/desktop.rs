@@ -355,7 +355,7 @@ fn valid(op: &str, a: &V) -> bool {
         return false;
     }
     match op {
-        "ledger:get" => a[0].is_boolean() && a[1].is_null(),
+        "ledger:get" => a[0].is_boolean() && (a[1].is_null() || a[1].is_i64()),
         "updates:check" => a.as_array().is_some_and(Vec::is_empty),
         "provider:select" => matches!(a[0].as_str(), Some("codex" | "gravity")) && a[1].is_null(),
         "gravity:auth-state" => {

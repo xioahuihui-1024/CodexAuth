@@ -14,9 +14,19 @@ use std::{
     time::Duration,
 };
 
+// Only a fixed-size status survives a scan. Daily rows are queried when a visible
+// dashboard needs them and are never cached in the background worker.
+#[derive(Default, Clone, Copy)]
+struct ScanStatus {
+    version: i64,
+    checked: i64,
+    errors: usize,
+    failed: bool,
+}
+
 #[derive(Default)]
 pub struct Ledger {
-    cache: Arc<Mutex<V>>,
+    status: Arc<Mutex<ScanStatus>>,
     tx: Option<mpsc::SyncSender<()>>,
     last: Option<String>,
 }
@@ -30,7 +40,7 @@ fn account(row: &V) -> String {
 fn open(root: &Path) -> Result<Connection> {
     let c = Connection::open(root.join("token-ledger.sqlite3"))?;
     c.busy_timeout(Duration::from_secs(2))?;
-    c.execute_batch("PRAGMA journal_mode=WAL;
+    c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA cache_size=-1024;
  CREATE TABLE IF NOT EXISTS switches(at INTEGER PRIMARY KEY, owner TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS usage(at INTEGER, cumulative INTEGER, input INTEGER, cached INTEGER, output INTEGER, reasoning INTEGER, PRIMARY KEY(at,cumulative,input,cached,output,reasoning)) WITHOUT ROWID;
  CREATE TABLE IF NOT EXISTS files(id TEXT PRIMARY KEY, size INTEGER, modified INTEGER, offset INTEGER, previous INTEGER);")?;
@@ -44,21 +54,39 @@ impl Store {
         let (tx, rx) = mpsc::sync_channel(1);
         let home = self.home.clone();
         let root = self.root.clone();
-        let cache = self.ledger.cache.clone();
+        let status = self.ledger.status.clone();
         self.ledger.tx = Some(tx);
         self.record_ledger();
         let _ = std::thread::Builder::new()
             .name("token-ledger".into())
-            .spawn(move || loop {
-                let data = scan(&root, &home).unwrap_or_else(|_| json!({"error":true}));
-                if let Ok(mut c) = cache.lock() {
-                    *c = data
-                }
-                if matches!(
-                    rx.recv_timeout(Duration::from_secs(30)),
-                    Err(mpsc::RecvTimeoutError::Disconnected)
-                ) {
-                    break;
+            .spawn(move || {
+                let mut requested = true;
+                loop {
+                    let result = index_files(&root, &home);
+                    if let Ok(mut status) = status.lock() {
+                        match result {
+                            Ok((errors, changed)) => {
+                                let checked = ms();
+                                if changed
+                                    || requested
+                                    || status.failed
+                                    || status.errors != errors
+                                    || status.version == 0
+                                {
+                                    status.version = checked.max(status.version + 1);
+                                }
+                                status.checked = checked;
+                                status.failed = false;
+                                status.errors = errors;
+                            }
+                            Err(_) => status.failed = true,
+                        }
+                    }
+                    requested = match rx.recv_timeout(Duration::from_secs(30)) {
+                        Ok(()) => true,
+                        Err(mpsc::RecvTimeoutError::Timeout) => false,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    };
                 }
             });
     }
@@ -111,21 +139,30 @@ impl Store {
             let _ = tx.try_send(());
         }
     }
-    pub fn ledger_data(&self, refresh: bool) -> V {
+    pub fn ledger_data(&self, refresh: bool, known: i64) -> Result<V> {
         if refresh {
             if let Some(tx) = &self.ledger.tx {
                 let _ = tx.try_send(());
             }
         }
-        let mut v = self
+        let status = *self
             .ledger
-            .cache
+            .status
             .lock()
-            .map(|v| v.clone())
-            .unwrap_or_default();
-        if v.is_null() {
-            return json!({"loading":true});
+            .map_err(|_| "用量统计暂时不可用")?;
+        if status.failed {
+            return Err("无法读取本地用量".into());
         }
+        if status.version == 0 {
+            return Ok(json!({"loading":true}));
+        }
+        if !refresh && known == status.version {
+            return Ok(json!({"unchanged":true,"updated":status.checked}));
+        }
+        let mut v = report(&self.root)?;
+        v["version"] = json!(status.version);
+        v["updated"] = json!(status.checked);
+        v["errors"] = json!(status.errors);
         v["accounts"] = V::Array(
             self.rows()
                 .iter()
@@ -133,7 +170,7 @@ impl Store {
                 .collect(),
         );
         v["trackingError"] = json!(self.ledger.last.is_none());
-        v
+        Ok(v)
     }
 }
 
@@ -197,7 +234,7 @@ fn ingest(c: &mut Connection, p: &Path) -> Result<()> {
     };
     let mut reader = BufReader::new(input);
     let mut line = Vec::new();
-    let mut batch = Vec::new();
+    let mut batch = Vec::with_capacity(256);
     loop {
         line.clear();
         let n = reader
@@ -251,14 +288,16 @@ fn ingest(c: &mut Connection, p: &Path) -> Result<()> {
                 .unwrap_or(0)
                 .clamp(0, o),
         ));
-    }
-    let tx = c.transaction()?;
-    {
-        let mut stmt = tx.prepare("INSERT OR IGNORE INTO usage VALUES(?,?,?,?,?,?)")?;
-        for row in batch {
-            stmt.execute(row)?;
+        // Bounded batches also limit time holding SQLite's write lock. Replaying a
+        // batch after an interrupted scan is safe because event keys are unique.
+        if batch.len() == 256 {
+            let tx = c.transaction()?;
+            append_events(&tx, &mut batch)?;
+            tx.commit()?;
         }
     }
+    let tx = c.transaction()?;
+    append_events(&tx, &mut batch)?;
     tx.execute(
         "INSERT OR REPLACE INTO files VALUES(?,?,?,?,?)",
         params![id, size, stamp, offset, previous],
@@ -266,12 +305,27 @@ fn ingest(c: &mut Connection, p: &Path) -> Result<()> {
     tx.commit()?;
     Ok(())
 }
-fn scan(root: &Path, home: &Path) -> Result<V> {
+type EventRow = (i64, u64, i64, i64, i64, i64);
+fn append_events(tx: &rusqlite::Transaction<'_>, batch: &mut Vec<EventRow>) -> Result<()> {
+    if !batch.is_empty() {
+        let mut stmt = tx.prepare_cached("INSERT OR IGNORE INTO usage VALUES(?,?,?,?,?,?)")?;
+        for row in batch.drain(..) {
+            stmt.execute(row)?;
+        }
+    }
+    Ok(())
+}
+fn index_files(root: &Path, home: &Path) -> Result<(usize, bool)> {
     let mut c = open(root)?;
     let mut errors = 0;
     for name in ["sessions", "archived_sessions"] {
         visit(&mut c, &home.join(name), &mut errors)?;
     }
+    Ok((errors, c.total_changes() > 0))
+}
+fn report(root: &Path) -> Result<V> {
+    let c = crate::data::readonly(&root.join("token-ledger.sqlite3"))?;
+    c.execute_batch("PRAGMA cache_size=-1024; PRAGMA temp_store=FILE;")?;
     let mut stmt=c.prepare("SELECT date(at/1000,'unixepoch','localtime') AS day,
  coalesce((SELECT owner FROM switches WHERE switches.at<=u.at ORDER BY switches.at DESC LIMIT 1),'') AS who,
  sum(input),sum(cached),sum(output),sum(reasoning),count(*) FROM usage u GROUP BY day,who ORDER BY day")?;
@@ -288,13 +342,31 @@ fn scan(root: &Path, home: &Path) -> Result<V> {
             ]))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(json!({"rows":rows,"updated":ms(),"errors":errors}))
+    Ok(json!({"rows":rows}))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Write;
+    fn scan(root: &Path, home: &Path) -> Result<V> {
+        index_files(root, home)?;
+        report(root)
+    }
+    #[test]
+    fn bounded_import_and_idle_scan_preserve_history() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let folder = dir.join("sessions");
+        fs::create_dir(&folder).unwrap();
+        let log = (1..=600)
+            .map(|n| line(1760000000000 + n, n * 100))
+            .collect::<String>();
+        fs::write(folder.join("rollout-batch.jsonl"), log).unwrap();
+        assert_eq!(index_files(dir, dir).unwrap(), (0, true));
+        assert_eq!(index_files(dir, dir).unwrap(), (0, false));
+        assert_eq!(report(dir).unwrap()["rows"][0][6], 600);
+    }
     fn line(t: i64, n: i64) -> String {
         format!(
             "{}\n",
@@ -333,6 +405,10 @@ mod tests {
             + &line(t + 2500, 400);
         fs::write(&f, &log).unwrap();
         let data = scan(dir, &home).unwrap();
+        store.ledger.status.lock().unwrap().version = 7;
+        assert_eq!(store.ledger_data(false, 7).unwrap()["unchanged"], true);
+        assert!(store.ledger_data(false, 7).unwrap().get("rows").is_none());
+        assert_eq!(store.ledger_data(false, 0).unwrap()["rows"], data["rows"]);
         let rows = data["rows"].as_array().unwrap();
         assert_eq!(rows.len(), 3);
         for (owner, count) in [("", 1), (&hash("a"), 2), (&hash("b"), 1)] {

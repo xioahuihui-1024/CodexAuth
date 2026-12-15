@@ -7,14 +7,37 @@ const body = id("ledgerBody"),
   range = id("ledgerRange");
 const lang = (cn, en) => (document.documentElement.lang === "en" ? en : cn);
 const number = (n) => n.toLocaleString("en-US");
-const compact = (n) =>
-  n >= 1e9
-    ? (n / 1e9).toFixed(2) + "B"
-    : n >= 1e6
-      ? (n / 1e6).toFixed(2) + "M"
-      : n >= 1e4
-        ? (n / 1e3).toFixed(1) + "K"
-        : number(n);
+const units = id("ledgerUnits");
+const unitKey = "capyswitch.ledger.units";
+let chosenUnit = "auto";
+try {
+  chosenUnit = localStorage.getItem(unitKey) || "auto";
+} catch {}
+function compact(n, reference = n) {
+  const system = units.value === "auto" ? lang("mixed", "si") : units.value;
+  const table =
+    system === "cn"
+      ? [
+          [1e8, " 亿"],
+          [1e4, " 万"],
+        ]
+      : [
+          [system === "mixed" ? 1e8 : 1e9, system === "mixed" ? " 亿" : "B"],
+          [1e6, "M"],
+          [1e3, "K"],
+        ];
+  const [size, suffix] = table.find(([min]) => reference >= min) || [1, ""];
+  return n === 0
+    ? "0"
+    : size === 1
+      ? number(n)
+      : Number((n / size).toFixed(2)) + suffix;
+}
+function amount(parent, tag, n, cls = "") {
+  const value = el(parent, tag, cls, compact(n));
+  value.title = number(n) + " Tokens";
+  return value;
+}
 const day = (date) =>
   Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
 const iso = (d) => new Date(d * 86400000).toISOString().slice(0, 10);
@@ -23,7 +46,7 @@ const sum = (row) => row[2] + row[4];
 const svgNS = "http://www.w3.org/2000/svg";
 let snapshot,
   timer,
-  view = "daily",
+  view = "weekly",
   historyLimit = 30,
   generation = 0;
 function el(parent, tag, cls = "", label) {
@@ -41,7 +64,11 @@ function svg(parent, tag, attrs, label) {
   return e;
 }
 function options(select, choices, fallback) {
-  const old = select.options.length ? select.value : fallback;
+  const old = select.options.length
+    ? select.value
+    : select === accounts
+      ? selected
+      : fallback;
   select.replaceChildren();
   for (const [value, label] of choices)
     el(select, "option", "", label).value = value;
@@ -50,13 +77,19 @@ function options(select, choices, fallback) {
 function names(data) {
   const map = new Map([["*", lang("全部账号", "All accounts")]]);
   const rows = state.snapshot?.accounts || [];
-  for (const [key, uid] of data.accounts) {
-    const i = rows.findIndex((r) => r.id === uid),
-      r = rows[i];
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const seen = new Set();
+  for (const [index, [key, uid]] of data.accounts.entries()) {
+    const r = byId.get(uid);
     const name = state.overviewEmailsHidden
-      ? lang("账号 ", "Account ") + (i + 1)
+      ? lang("账号 ", "Account ") + (index + 1)
       : r?.displayName || r?.email;
-    map.set(key, (name || lang("账号", "Account")) + " · " + key.slice(0, 6));
+    const base =
+      name && !/^\d+$/.test(name)
+        ? name
+        : lang("账号 ", "Account ") + (name || index + 1);
+    map.set(key, seen.has(base) ? base + " · " + key.slice(0, 6) : base);
+    seen.add(base);
   }
   for (const [, key] of data.rows)
     if (key && !map.has(key))
@@ -64,38 +97,63 @@ function names(data) {
   map.set("", lang("未归属", "Unassigned"));
   return map;
 }
+
+let selected = "*",
+  detailsOpen = false,
+  active = false,
+  lastDay;
+function checked(at) {
+  const badge = id("ledgerChecked");
+  badge.textContent =
+    lang("本机更新于 ", "Local · ") + new Date(at).toLocaleTimeString("en-GB");
+}
 function heat(parent, days, start, end, peak) {
-  const first = Math.max(start, end - 363);
+  const first = end - 363;
   const origin = first - ((first + 3) % 7);
   const cols = Math.floor((end - origin) / 7) + 1;
-  const w = 750,
-    dx = w / Math.max(12, cols);
+  const w = 930,
+    dx = (w - 30) / cols;
   const chart = svg(parent, "svg", {
-    viewBox: "0 0 750 122",
+    viewBox: "0 0 930 134",
     role: "img",
     "aria-label": lang("活动热力图", "Activity heatmap"),
   });
+  const weekday = lang(["一", "三", "五", "日"], ["M", "W", "F", "S"]);
+  weekday.forEach((label, i) =>
+    svg(chart, "text", { x: 1, y: 33 + i * 32 }, label),
+  );
   let last = -100;
   for (let d = first; d <= end; d++) {
     const i = d - origin,
-      x = Math.floor(i / 7) * dx,
-      y = (i % 7) * 14;
+      x = 30 + Math.floor(i / 7) * dx,
+      y = 22 + (i % 7) * 16;
     const date = iso(d),
       n = days.get(d) || 0;
-    if ((date.endsWith("-01") || d === first) && x - last > 49 && x < 713) {
-      svg(chart, "text", { x, y: 115 }, date.slice(2, 7));
+    if (date.endsWith("-01") && x - last > 48 && x < 897) {
+      const m = new Date(d * 86400000).toLocaleDateString(
+        lang("zh-CN", "en-US"),
+        { month: "short", timeZone: "UTC" },
+      );
+      svg(chart, "text", { x, y: 12 }, m);
       last = x;
     }
-    const bin = !n ? 0 : 1 + Math.min(3, Math.floor(4 * Math.sqrt(n / peak)));
+    const bin = !n ? 0 : 1 + Math.min(4, Math.floor(5 * Math.sqrt(n / peak)));
     const cell = svg(chart, "rect", {
       x,
       y,
-      width: dx - 2,
-      height: 12,
+      width: dx - 3,
+      height: 13,
       rx: 3,
-      class: "heat" + bin,
+      class: d < start ? "outside-range" : "heat" + bin,
     });
-    svg(cell, "title", {}, date + "  ·  " + number(n));
+    svg(
+      cell,
+      "title",
+      {},
+      date +
+        "  ·  " +
+        (d < start ? lang("所选区间外", "Outside range") : number(n)),
+    );
   }
 }
 function trend(parent, days, start, end) {
@@ -109,71 +167,324 @@ function trend(parent, days, start, end) {
     if (weekly && points.length && (d + 3) % 7 !== 0) points.at(-1)[1] += n;
     else points.push([d, running ? acc : n]);
   }
-  const peak = Math.max(1, ...points.map((p) => p[1]));
-  const chart = svg(parent, "svg", {
-    viewBox: "0 0 750 162",
+  const high = Math.max(1, ...points.map((p) => p[1]));
+  const scale = 10 ** Math.floor(Math.log10(high / 4));
+  const peak = Math.max(4, Math.ceil(high / 4 / scale) * scale * 4);
+  const frame = el(parent, "div", "trend-frame");
+  const chart = svg(frame, "svg", {
+    viewBox: "0 0 570 178",
     role: "img",
     "aria-label": lang("用量趋势", "Usage trend"),
   });
-  const dx = 680 / points.length;
-  for (const k of [0, 0.5, 1]) {
-    const y = 133 - k * 117;
+  const dx = 512 / points.length;
+  for (const k of [0, 0.25, 0.5, 0.75, 1]) {
+    const y = 148 - k * 136;
     svg(chart, "line", {
-      x1: 64,
-      x2: 748,
+      x1: 52,
+      x2: 566,
       y1: y,
       y2: y,
-      stroke: "var(--line-soft)",
+      stroke: "#e9edf5",
+      "stroke-dasharray": k ? "3 4" : "none",
     });
-    svg(chart, "text", { x: 0, y: y + 4 }, compact(Math.round(k * peak)));
+    svg(chart, "text", { x: 0, y: y + 4 }, compact(Math.round(k * peak), peak));
   }
   const line = [];
+  const peakIndex = points.findIndex((p) => p[1] === high);
+  const labels = Math.min(6, points.length);
+  const ticks = new Set(
+    Array.from({ length: labels }, (_, i) =>
+      Math.round((i * (points.length - 1)) / Math.max(1, labels - 1)),
+    ),
+  );
+  const width = Math.min(32, dx * 0.68);
   points.forEach(([d, n], i) => {
-    const x = 64 + i * dx,
-      y = 133 - (n / peak) * 117;
-    line.push([x + dx / 2, y]);
-    if (!running)
+    const x = 52 + (i + 0.5) * dx,
+      y = 148 - (n / peak) * 136;
+    line.push([x, y]);
+    if (!running || points.length === 1)
       svg(chart, "rect", {
-        x: x + dx * 0.12,
+        x: x - width / 2,
         y,
-        width: dx * 0.76,
-        height: 133 - y,
-        rx: Math.min(dx / 4, 3),
-        class: "bar",
+        width,
+        height: 148 - y,
+        rx: Math.min(width / 4, 4),
+        class: i === peakIndex ? "bar peak" : "bar",
       });
-    if (i % Math.ceil(points.length / 8) === 0 && x < 710)
-      svg(chart, "text", { x, y: 154 }, iso(d).slice(5));
+    if (ticks.has(i))
+      svg(
+        chart,
+        "text",
+        { x: Math.max(64, Math.min(x, 547)), y: 171, "text-anchor": "middle" },
+        iso(d).slice(5).replace("-", "/"),
+      );
   });
-  if (running)
+  if (running && points.length > 1) {
+    const grad = svg(svg(chart, "defs", {}), "linearGradient", {
+      id: "trend-fill",
+      x1: 0,
+      x2: 0,
+      y1: 0,
+      y2: 1,
+    });
+    [0, 1].forEach((k) =>
+      svg(grad, "stop", {
+        offset: k,
+        "stop-color": "#486bf4",
+        "stop-opacity": k ? 0.015 : 0.23,
+      }),
+    );
+    svg(chart, "polygon", {
+      points: [...line, [line.at(-1)[0], 148], [line[0][0], 148]].join(" "),
+      fill: "url(#trend-fill)",
+    });
     svg(chart, "polyline", {
       points: line.join(" "),
       fill: "none",
-      stroke: "#078365",
-      "stroke-width": 2.5,
+      stroke: "#4363ed",
+      "stroke-linejoin": "round",
+      "stroke-width": 2.7,
     });
+  }
+  const tooltip = el(frame, "div", "trend-tip");
+  tooltip.hidden = true;
   points.forEach(([d, n], i) => {
     const hit = svg(chart, "rect", {
-      x: 64 + i * dx,
-      y: 8,
+      x: 52 + i * dx,
+      y: 3,
       width: dx,
-      height: 126,
+      height: 148,
       class: "hit",
     });
-    svg(
-      hit,
-      "title",
-      {},
-      iso(d) +
-        (weekly ? " – " + iso(Math.min(end, d + 6 - ((d + 3) % 7))) : "") +
-        "  ·  " +
-        number(n),
-    );
+    hit.onpointerenter = () => {
+      const date =
+        iso(d) +
+        (weekly ? " – " + iso(Math.min(end, d + 6 - ((d + 3) % 7))) : "");
+      tooltip.replaceChildren();
+      el(tooltip, "small", "", date);
+      el(tooltip, "b", "", number(n) + " Tokens");
+      tooltip.hidden = false;
+      const center = (line[i][0] * frame.clientWidth) / 570;
+      tooltip.style.left =
+        Math.max(
+          0,
+          Math.min(
+            center - tooltip.offsetWidth / 2,
+            frame.clientWidth - tooltip.offsetWidth,
+          ),
+        ) + "px";
+    };
+    hit.onpointerleave = () => {
+      tooltip.hidden = true;
+    };
   });
+  if (high === 1 && !acc)
+    el(
+      frame,
+      "span",
+      "empty-trend",
+      lang("所选时段暂无用量", "No usage in this period"),
+    );
+}
+const paths = {
+  total: "M12 2 22 12 12 22 2 12Z",
+  input: "M13 4h6a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6M3 12h13M10 6l6 6-6 6",
+  output: "M11 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6M8 12h13m-6-6 6 6-6 6",
+  reason:
+    "M9 18c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9H9Zm1 4h4m-4-12 2 2 2-2m-2 2v6",
+  cache:
+    "M5 19 19 5M9 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Zm11 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z",
+  streak: "M4 5h16v16H4ZM8 3v4m8-4v4M4 10h16m-11 5 2 2 4-4",
+  peak: "M3 17 10 10 14 14 21 6M15 6h6v6",
+  average: "M4 18V9m5 9V4m6 14v-6m5 6V7",
+};
+function symbol(parent, key) {
+  const box = el(parent, "i", "stat-icon");
+  const icon = svg(box, "svg", {
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": 1.9,
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "aria-hidden": true,
+  });
+  svg(icon, "path", { d: paths[key] });
+}
+// Use the same date buckets for each sparkline. A rate is the ratio of sums,
+// not the mean of daily percentages. The streak series uses each bucket's end.
+function spark(tile, values, period, label) {
+  const frame = el(tile, "div", "spark");
+  frame.title =
+    label +
+    " · " +
+    lang("每 " + period + " 天一个点", period + " days per point");
+  const plot = svg(frame, "svg", {
+    viewBox: "0 0 240 36",
+    preserveAspectRatio: "none",
+    "aria-hidden": true,
+  });
+  const high = Math.max(...values, 1);
+  const pts = values.map((n, i) => [
+    (240 * i) / Math.max(values.length - 1, 1),
+    34 - (30 * n) / high,
+  ]);
+  if (pts.length === 1) pts.push([240, pts[0][1]]);
+  // Horizontal tangents keep the curve within each pair of measurements.
+  let d = "M" + pts[0];
+  for (let i = 1; i < pts.length; i++) {
+    const [x, y] = pts[i],
+      [px, py] = pts[i - 1],
+      mid = (x + px) / 2;
+    d += " C" + mid + "," + py + " " + mid + "," + y + " " + x + "," + y;
+  }
+  svg(plot, "path", {
+    d: d + " V36 H0 Z",
+    fill: "currentColor",
+    opacity: 0.15,
+  });
+  svg(plot, "path", {
+    d,
+    stroke: "currentColor",
+    "stroke-width": 2,
+    "vector-effect": "non-scaling-stroke",
+    fill: "none",
+  });
+}
+function metrics(
+  parent,
+  { from, end, today, peak, days, details, total, longest, streak },
+) {
+  const span = end - from + 1,
+    step = Math.ceil(span / 26),
+    data = [];
+  let current = 0,
+    input = 0,
+    cached = 0,
+    output = 0,
+    reasoning = 0;
+  for (let d = from; d <= end; d++) {
+    if ((d - from) % step === 0)
+      data.push({ input: 0, output: 0, cached: 0, reason: 0 });
+    const bucket = data.at(-1);
+    const [i, c, o, r] = details.get(iso(d)) || [0, 0, 0, 0];
+    current = days.has(d) ? current + 1 : 0;
+    input += i;
+    cached += c;
+    output += o;
+    reasoning += r;
+    bucket.input += i;
+    bucket.cached += c;
+    bucket.output += o;
+    bucket.reason += r;
+    bucket.total = bucket.input + bucket.output;
+    bucket.uncached = bucket.input - bucket.cached;
+    bucket.cache = bucket.input ? bucket.cached / bucket.input : 0;
+    bucket.streak = current;
+  }
+  const summary = el(parent, "div", "stat summary-stat");
+  const title = el(summary, "div", "stat-top");
+  el(title, "b", "", lang("使用概览", "Overview"));
+  el(title, "small", "", span + lang(" 天", " days"));
+  const daily = Math.round(total / span);
+  for (const [key, label, val] of [
+    ["average", lang("日均用量", "Daily avg"), daily],
+    ["peak", lang("单日峰值", "Daily peak"), peak],
+    ["streak", lang("活跃天数", "Active days"), days.size],
+  ]) {
+    const row = el(summary, "div", "stat-row " + key);
+    symbol(row, key);
+    el(row, "span", "", label);
+    if (key === "streak") el(row, "b", "", val + lang(" 天", " d"));
+    else amount(row, "b", val);
+    if (key === "peak" && peak)
+      row.title = iso([...days].find(([, n]) => n === peak)[0]);
+  }
+  const rate = input ? ((cached / input) * 100).toFixed(2) + "%" : "—";
+  const extra = (label, n) => label + " " + compact(n);
+  const cards = [
+    [
+      "input",
+      lang("未缓存输入", "Uncached input"),
+      input - cached,
+      extra(lang("总输入", "Total input"), input),
+      input,
+    ],
+    [
+      "total",
+      lang("累计 Token", "Total tokens"),
+      total,
+      extra(lang("输入", "Input"), input) +
+        "   ·   " +
+        extra(lang("输出", "Output"), output),
+      null,
+    ],
+    [
+      "output",
+      lang("输出 Token", "Output tokens"),
+      output,
+      extra(lang("其中推理", "Reasoning"), reasoning),
+      reasoning,
+    ],
+    [
+      "reason",
+      lang("推理 Token", "Reasoning tokens"),
+      reasoning,
+      output
+        ? lang("占输出 ", "Of output ") +
+          ((reasoning / output) * 100).toFixed(1) +
+          "%"
+        : "—",
+      null,
+    ],
+    [
+      "cache",
+      lang("缓存占比", "Cached share"),
+      rate,
+      extra(lang("缓存读取", "Cache read"), cached),
+      cached,
+    ],
+    [
+      "streak",
+      end === today
+        ? lang("当前连续", "Current streak")
+        : lang("期末连续", "Ending streak"),
+      streak + lang(" 天", " d"),
+      lang("最长连续 ", "Longest ") + longest + lang(" 天", " days"),
+      null,
+    ],
+  ];
+  for (const [key, label, val, sub, exact] of cards) {
+    const tile = el(parent, "div", "stat " + key);
+    const header = el(tile, "div", "stat-top");
+    el(header, "span", "", label);
+    symbol(header, key);
+    if (typeof val === "number") amount(tile, "strong", val);
+    else el(tile, "strong", "", val);
+    const note = el(tile, "div", "stat-note", sub);
+    note.title = exact !== null ? number(exact) + " Tokens" : sub;
+    spark(
+      tile,
+      data.map((bucket) => bucket[key === "input" ? "uncached" : key]),
+      step,
+      label,
+    );
+  }
 }
 function draw() {
   const data = snapshot;
   if (!data?.rows) return;
   const labels = names(data);
+  const formats = new Map([
+    ["auto", lang("自动单位", "Auto units")],
+    ["cn", "万 / 亿"],
+    ["si", "K / M / B"],
+  ]);
+  options(units, formats, formats.has(chosenUnit) ? chosenUnit : "auto");
+  units.title = lang(
+    "数字单位 · 悬停查看精确值",
+    "Number format · hover for exact counts",
+  );
   options(accounts, labels, "*");
   const today = day(new Date());
   const spans = new Map([
@@ -228,112 +539,131 @@ function draw() {
   }
   const peak = Math.max(0, ...days.values());
   const scroll = body.scrollTop;
+  const rankScroll = body.querySelector(".rank-list")?.scrollTop || 0;
   body.replaceChildren();
-  const status = el(
-    body,
-    "div",
-    "ledger-note",
-    iso(from) +
-      " — " +
-      iso(end) +
-      "   ·   " +
-      lang("本机日志", "Local logs") +
-      "   ·   " +
-      new Date(data.updated).toLocaleTimeString(),
-  );
+
+  id("ledgerHeading").textContent = lang("Token 用量", "Token usage");
+  id("ledgerRefresh").title = lang("刷新本机记录", "Refresh local records");
+  checked(data.updated);
   if (data.errors || data.trackingError)
     el(
-      status,
-      "strong",
-      "",
-      lang("  部分日志或切换记录读取失败", "  Incomplete logs or switches"),
+      body,
+      "p",
+      "ledger-error",
+      lang("部分日志或切换记录读取失败", "Incomplete logs or switches"),
     );
-  const kpis = el(body, "div", "ledger-kpis");
-  for (const [v, label] of [
-    [total, lang("累计 Token 数", "Total tokens")],
-    [peak, lang("单日用量峰值", "Daily peak")],
-    [longest, lang("最长连续天数", "Longest streak")],
-    [streak, lang("期末连续天数", "Ending streak")],
-  ]) {
-    const k = el(kpis, "div");
-    el(k, "strong", "", number(v));
-    el(k, "small", "", label);
-  }
-  const activity = el(body, "section", "ledger-card");
+  const kpis = el(body, "section", "ledger-kpis");
+  metrics(kpis, {
+    from,
+    end,
+    today,
+    peak,
+    days,
+    details,
+    total,
+    longest,
+    streak,
+  });
+  const heading = el(body, "div", "ledger-section");
+  el(heading, "h3", "", lang("用量分析", "Usage analysis"));
+  el(heading, "small", "", iso(from) + "  –  " + iso(end));
+  const grid = el(body, "div", "ledger-grid");
+  const activity = el(grid, "section", "ledger-card activity");
   const header = el(activity, "div", "ledger-title");
-  el(header, "h3", "", lang("Token 活动", "Token activity"));
+  el(header, "h3", "", lang("用量趋势", "Usage trend"));
   const modes = el(header, "div", "ledger-modes");
   for (const [m, label] of [
     ["daily", lang("每日", "Daily")],
     ["weekly", lang("每周", "Weekly")],
     ["total", lang("累计", "Cumulative")],
   ]) {
-    const b = el(modes, "button", view === m ? "selected" : "", label);
-    b.onclick = () => {
+    const button = el(modes, "button", view === m ? "selected" : "", label);
+    button.setAttribute("aria-pressed", String(view === m));
+    button.onclick = () => {
       view = m;
       draw();
     };
   }
-  if (!total)
-    el(
-      activity,
-      "p",
-      "ledger-note",
-      lang("此范围暂无可归属的记录", "No attributed activity in this range"),
-    );
-  if (end - from >= 364)
-    el(
-      activity,
-      "small",
-      "ledger-note",
-      lang("热力图显示所选时段最后 52 周", "Heatmap shows the final 52 weeks"),
-    );
-  if (end - from >= 27) heat(activity, days, from, end, peak);
   trend(activity, days, from, end);
-  const rank = el(body, "section", "ledger-card");
-  el(
-    rank,
-    "h3",
-    "",
-    lang("各账号用量 · 所选时段", "Accounts · selected period"),
+  const rank = el(grid, "section", "ledger-card rank");
+  const top = el(rank, "div", "ledger-title");
+  el(top, "h3", "", lang("账号用量", "By account"));
+  const tip = el(
+    top,
+    "small",
+    "account-info",
+    lang("按切换时间估算", "Estimated"),
   );
-  const max = Math.max(1, ...totals.values());
-  for (const [key, label] of [...labels]
+  tip.title = lang(
+    "按本机切换时间估算。历史记录不足时标为未归属，同时使用多个账号可能产生偏差。",
+    "Estimated by local switches. Missing history is unassigned. Concurrent usage may affect attribution.",
+  );
+  const list = el(rank, "div", "rank-list");
+  const sorted = [...labels]
     .slice(1)
-    .sort((a, b) => (totals.get(b[0]) || 0) - (totals.get(a[0]) || 0))) {
+    .sort(([a], [b]) =>
+      !a ? 1 : !b ? -1 : (totals.get(b) || 0) - (totals.get(a) || 0),
+    );
+  const max = Math.max(1, ...sorted.map(([k]) => (k ? totals.get(k) || 0 : 0)));
+  for (const [key, label] of sorted) {
     const b = el(
-      rank,
+      list,
       "button",
-      "ledger-rank" + (accounts.value === key ? " chosen" : ""),
+      "ledger-rank" +
+        (accounts.value === key ? " chosen" : "") +
+        (key ? "" : " unknown"),
     );
     const n = totals.get(key) || 0;
+    b.setAttribute("aria-pressed", String(accounts.value === key));
     el(b, "span", "", label).title = label;
-    const meter = el(b, "progress");
-    meter.max = max;
-    meter.value = n;
-    el(b, "b", "", number(n));
+    amount(b, "b", n);
+    if (key) {
+      const meter = el(b, "progress");
+      meter.max = max;
+      meter.value = n;
+      meter.setAttribute("aria-hidden", "true");
+    } else b.title = tip.title;
     b.onclick = () => {
       accounts.value = accounts.value === key ? "*" : key;
       accounts.onchange();
     };
   }
-  el(
-    rank,
-    "p",
-    "ledger-note",
-    lang(
-      "按本机账号切换时间估算。缺少切换记录的历史单列，跨账号并发可能偏差。",
-      "Estimated by local switch times. Missing history is separate. Concurrent accounts may affect attribution.",
-    ),
-  );
-  const hist = el(body, "section", "ledger-card");
-  el(hist, "h3", "", lang("每日明细", "Daily history"));
+  if (end - from >= 27) {
+    const calendar = el(body, "section", "ledger-card calendar");
+    const head = el(calendar, "div", "ledger-title");
+    el(head, "h3", "", lang("活动日历", "Activity"));
+    el(head, "small", "", lang("52 周", "52 weeks"));
+    const legend = el(head, "div", "heat-legend", lang("少", "Less"));
+    for (let i = 0; i < 6; i++) el(legend, "i", "heat" + i);
+    el(legend, "span", "", lang("多", "More"));
+    heat(calendar, days, from, end, peak);
+  }
+  const hist = el(body, "details", "ledger-card history");
+  hist.open = detailsOpen;
+  hist.ontoggle = () => {
+    if (!hist.isConnected || detailsOpen === hist.open) return;
+    detailsOpen = hist.open;
+    if (detailsOpen) populateTable(hist, details);
+    else {
+      hist
+        .querySelectorAll(":scope > :not(summary)")
+        .forEach((element) => element.remove());
+      historyLimit = 30;
+    }
+  };
+  const summary = el(hist, "summary", "", lang("每日明细", "Daily history"));
+  el(summary, "small", "", details.size + lang(" 个活跃日", " active days"));
+  if (detailsOpen) populateTable(hist, details);
+  body.scrollTop = scroll;
+  list.scrollTop = rankScroll;
+}
+function populateTable(hist, details) {
   el(
     hist,
     "p",
     "ledger-note",
     lang(
-      "总量为输入加输出。缓存计入输入，推理计入输出。",
+      "总量 = 输入 + 输出。缓存计入输入，推理计入输出。",
       "Total = input + output. Cached and reasoning tokens are included.",
     ),
   );
@@ -360,26 +690,32 @@ function draw() {
         historyLimit += 60;
         draw();
       };
-  body.scrollTop = scroll;
 }
 async function load(force = false) {
   clearTimeout(timer);
   const ticket = ++generation;
   let wait = 10000;
   try {
-    const v = await api.tokenLedger(force);
+    const v = await api.tokenLedger(force, snapshot?.version || 0);
     if (ticket !== generation) return;
-    if (v.loading) {
+    const currentDay = day(new Date());
+    if (v.unchanged && snapshot) {
+      snapshot.updated = v.updated;
+      if (lastDay !== currentDay) draw();
+      else checked(v.updated);
+    } else if (v.loading) {
       body.textContent = lang("正在整理本机日志…", "Indexing local logs…");
       wait = 1200;
     } else if (!v.rows) throw Error();
     else {
-      const changed = snapshot?.updated !== v.updated;
+      const changed = snapshot?.version !== v.version;
       snapshot = v;
       if (changed || force || !body.childElementCount) draw();
       if (force) wait = 1300;
     }
+    lastDay = currentDay;
   } catch {
+    if (ticket === generation) snapshot = null;
     if (ticket === generation)
       body.textContent = lang(
         "暂时无法读取本地用量，请刷新重试。",
@@ -388,20 +724,35 @@ async function load(force = false) {
   }
   if (ticket === generation) timer = setTimeout(() => load(), wait);
 }
+units.onchange = () => {
+  chosenUnit = units.value;
+  try {
+    localStorage.setItem(unitKey, chosenUnit);
+  } catch {}
+  draw();
+};
 accounts.onchange = range.onchange = () => {
+  selected = accounts.value;
+  if (["1", "7", "week"].includes(range.value)) view = "daily";
   historyLimit = 30;
   draw();
   body.scrollTop = 0;
 };
 id("ledgerRefresh").onclick = () => load(true);
-export function ledgerVisible(active) {
+
+function syncVisibility() {
   clearTimeout(timer);
   generation++;
-  if (active) {
-    snapshot = null;
-    load(true);
-  } else {
+  snapshot = null;
+  if (active && !document.hidden) load();
+  else {
     body.replaceChildren();
     accounts.replaceChildren();
+    id("ledgerChecked").textContent = "";
   }
+}
+document.addEventListener("visibilitychange", syncVisibility);
+export function ledgerVisible(visible) {
+  active = visible;
+  syncVisibility();
 }

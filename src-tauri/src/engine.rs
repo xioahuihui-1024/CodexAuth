@@ -238,7 +238,11 @@ impl Core {
             | "gravity:restart" => return self.gravity_auth(op, &a),
             "gravity:open" => return self.open_gravity_primary(id),
             "state:get" => return Ok(self.state(a[0] == true)),
-            "ledger:get" => return Ok(self.store.ledger_data(a[0] == true)),
+            "ledger:get" => {
+                return self
+                    .store
+                    .ledger_data(a[0] == true, a[1].as_i64().unwrap_or(0))
+            }
             "dashboard:all-accounts" => return Ok(self.dashboard()),
             "quota:get" if a[0]["online"] == true => return self.refresh_current_quota(),
             "quota:get" => return self.quota(a[0]["force"] == true),

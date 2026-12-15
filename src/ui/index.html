@@ -91,10 +91,13 @@
 
       <section id="ledgerPage" class="page">
         <div class="ledger-head">
-          <h2>Token</h2>
+          <div class="ledger-heading"><h2 id="ledgerHeading">Token</h2><small id="ledgerChecked"></small></div>
           <select id="ledgerAccount" aria-label="Account"></select>
+          <select id="ledgerUnits" aria-label="Units"></select>
           <select id="ledgerRange" aria-label="Range"></select>
-          <button class="ghost-btn" id="ledgerRefresh" type="button" data-i18n="刷新">刷新</button>
+          <button class="ghost-btn" id="ledgerRefresh" type="button" aria-label="刷新" data-i18n-aria-label="刷新">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1.2 6.3M20 4v6h-6"/></svg>
+          </button>
         </div>
         <div id="ledgerBody" tabindex="0"></div>
       </section>
