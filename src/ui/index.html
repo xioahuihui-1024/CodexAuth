@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="./theme.css" />
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./glass.css" />
+    <link rel="stylesheet" href="./ledger.css" />
   </head>
   <body>
     <header class="window-titlebar" aria-label="应用标题栏" data-i18n-aria-label="应用标题栏">
@@ -81,12 +82,22 @@
             <button id="usageTab" class="page-tab" type="button" role="tab" aria-selected="false" data-i18n="额度">
               额度
             </button>
+            <button id="ledgerTab" class="page-tab" type="button" role="tab" aria-selected="false">Token</button>
           </div>
           <button id="widgetBtn" class="ghost-btn" data-i18n="浮窗">浮窗</button>
           <button id="settingsBtn" class="ghost-btn" aria-haspopup="dialog" data-i18n="设置">设置</button>
         </div>
       </section>
 
+      <section id="ledgerPage" class="page">
+        <div class="ledger-head">
+          <h2>Token</h2>
+          <select id="ledgerAccount" aria-label="Account"></select>
+          <select id="ledgerRange" aria-label="Range"></select>
+          <button class="ghost-btn" id="ledgerRefresh" type="button" data-i18n="刷新">刷新</button>
+        </div>
+        <div id="ledgerBody" tabindex="0"></div>
+      </section>
       <section id="accountsPage" class="page active">
         <section class="current-account-bar">
           <div class="current-account-identity">

@@ -6,6 +6,7 @@ mod data;
 mod desktop;
 mod engine;
 mod error;
+mod ledger;
 mod login;
 mod online;
 mod portable;

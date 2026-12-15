@@ -187,6 +187,7 @@ impl Core {
         // Loading the manager must not rewrite the shared Codex client's configuration.
         // Explicit account changes configure file storage in switching.rs.
         self.store.maintenance()?;
+        self.store.start_ledger();
         if !self.store.profile.isolated {
             #[cfg(windows)]
             {
@@ -237,6 +238,7 @@ impl Core {
             | "gravity:restart" => return self.gravity_auth(op, &a),
             "gravity:open" => return self.open_gravity_primary(id),
             "state:get" => return Ok(self.state(a[0] == true)),
+            "ledger:get" => return Ok(self.store.ledger_data(a[0] == true)),
             "dashboard:all-accounts" => return Ok(self.dashboard()),
             "quota:get" if a[0]["online"] == true => return self.refresh_current_quota(),
             "quota:get" => return self.quota(a[0]["force"] == true),

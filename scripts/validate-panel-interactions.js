@@ -70,6 +70,15 @@ function installFixture(appVersion, platform = "win32") {
   };
   window.clearInterval = id => { fixture.timers.delete(id); stop(id); };
   window.codexAuth = {
+    tokenLedger: async () => {
+      const rows = Array.from({length: 120}, (_, i) => {
+        const d = new Date();
+        d.setDate(d.getDate() - 119 + i);
+        const date = [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-");
+        return [date, i<12 ? "" : i%2 ? "first1" : "second", (i*797%47+1)*125000, 100000, 1000, 200, 4];
+      });
+      return {rows, updated:Date.now(), accounts:[["first1","current"],["second","backup"]]};
+    },
     platform,
     selectProvider: async provider => {
       fixture.calls.push(["provider-select", provider]);
@@ -422,6 +431,20 @@ async function run() {
     if (!process.argv.includes("--mac-only") && !gravityOnly) {
     await page.goto("https://ui.test/index.html");
     await settle();
+    await click("#ledgerTab");
+    await page.locator(".ledger-kpis").waitFor({timeout:4000});
+    assert.equal(await page.inputValue("#ledgerAccount"),"*");
+    assert.equal(await page.locator("#ledgerBody svg").count(),2);
+    assert.equal(await page.locator(".ledger-kpis strong").first().textContent(),(await page.evaluate(async () => (await codexAuth.tokenLedger()).rows.reduce((n,r)=>n+r[2]+r[4],0))).toLocaleString("en-US"));
+    assert.equal(await page.locator(".ledger-rank").count(),3);
+    await page.screenshot({path:path.join(output,"token-ledger.png")});
+    await page.selectOption("#ledgerAccount","first1");
+    await page.selectOption("#ledgerRange","7");
+    assert.equal(await page.locator(".ledger-table tbody tr").count(),4);
+    await click(".ledger-modes button:last-child");
+    assert.equal(await page.locator("#ledgerBody polyline").count(),1);
+    await click("#accountsTab");
+
     assert.equal(await evaluate("document.querySelectorAll('.account-card').length"), 4);
     assert.equal(await evaluate(`(async () => {
       const button = document.querySelector('[data-account-id=backup] .account-action.primary');

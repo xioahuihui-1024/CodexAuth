@@ -76,6 +76,7 @@ pub fn defaults() -> V {
     json!({"language":"zh-CN","quotaMode":"local","trayQuotaMode":"follow","lastProvider":"codex","launchAtLogin":false,"restartAfterSwitch":true,"autoRefreshQuota":true,"tokenKeepAlive":true,"autoSwitchOnLimit":false,"autoSwitchCountdownSeconds":30,"autoResetOnWeeklyLimit":false,"autoSwitchEnabledAt":null,"widgetBounds":null,"recoveryCountdownPosition":null})
 }
 pub struct Store {
+    pub ledger: crate::ledger::Ledger,
     pub profile: Profile,
     pub root: PathBuf,
     pub home: PathBuf,
@@ -90,6 +91,7 @@ impl Store {
             root: profile.root(),
             profile,
             index: json!({"version":1,"accounts":[],"activeAccountId":null,"settings":defaults(),"deletedIdentityKeys":[]}),
+            ledger: Default::default(),
             last: None,
             blocked: false,
         }
@@ -192,6 +194,7 @@ impl Store {
         let next = serde_json::to_string_pretty(&self.index)? + "\n";
         atomic(&self.root.join("accounts.json"), &next)?;
         self.last = Some(next);
+        self.record_ledger();
         Ok(())
     }
     pub fn edit(&mut self, f: impl FnOnce(&mut V) -> Result<()>) -> Result<()> {

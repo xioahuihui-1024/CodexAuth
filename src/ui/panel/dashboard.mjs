@@ -1,3 +1,4 @@
+import { ledgerVisible } from "./ledger.mjs";
 import { renderQuotaWindows } from "../shared/meters.mjs";
 import { createPoll, createRefreshQueue } from "../shared/refresh.mjs";
 import { api, q, t } from "../shared/ui.mjs";
@@ -58,22 +59,25 @@ export function syncDashboardPoll() {
 export function wireDashboard(refreshGravity) {
   const codex = document.getElementById("codexTab");
   const gravity = document.getElementById("gravityTab");
+  const ledger = document.getElementById("ledgerTab");
   let useGravity = false;
   let usage = false;
 
-  function select(nextGravity, nextUsage, requestStale = false) {
+  function select(nextGravity, nextUsage, requestStale = false, tokens = false) {
     useGravity = nextGravity;
     usage = nextUsage;
-    state.activePage = useGravity ? (usage ? "gravityUsage" : "gravity") : (usage ? "usage" : "accounts");
+    ledger.hidden = useGravity;
+    state.activePage = tokens ? "ledger" : useGravity ? (usage ? "gravityUsage" : "gravity") : (usage ? "usage" : "accounts");
     codex.setAttribute("aria-pressed", String(!useGravity));
     gravity.setAttribute("aria-pressed", String(useGravity));
-    for (const [tab, active] of [[els.accountsTab, !usage], [els.usageTab, usage]]) {
+    for (const [tab, active] of [[els.accountsTab, !usage && !tokens], [els.usageTab, usage], [ledger, tokens]]) {
       tab.classList.toggle("active", active);
       tab.setAttribute("aria-selected", String(active));
     }
     for (const page of document.querySelectorAll(".shell > .page")) {
       page.classList.toggle("active", page.id === state.activePage + "Page");
     }
+    ledgerVisible(tokens);
     syncDashboardPoll();
     if (useGravity) {
       refreshGravity();
@@ -93,6 +97,7 @@ export function wireDashboard(refreshGravity) {
   codex.onclick = () => chooseProvider(false);
   gravity.onclick = () => chooseProvider(true);
   els.accountsTab.onclick = () => select(useGravity, false);
+  ledger.onclick = () => select(false, false, false, true);
   els.usageTab.onclick = () => select(useGravity, true, true);
   els.statsRefreshBtn.addEventListener("click", () => loadDashboard(false).catch(error => showToast(error.message)));
   // Native restore and the other window's selection must not echo a write.

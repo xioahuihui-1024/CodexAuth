@@ -226,6 +226,7 @@ impl Core {
         if t >= s.sync {
             s.sync = t + 30000;
             s.sync_at = now();
+            self.store.record_ledger();
             if self.store.sync(None).unwrap_or(false) {
                 self.cache = None;
                 self.changed()
