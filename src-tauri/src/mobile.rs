@@ -305,6 +305,9 @@ impl Core {
             [id],
             |row| row.get(0),
         )?;
+        if op == "images" {
+            return images::read(&self.store.home, &db, id, r);
+        }
         drop(db);
         let account = text(&self.store.index["activeAccountId"]).to_owned();
         let epoch = hash(&format!("{}:{account}", self.mobile.secret()));
@@ -410,5 +413,6 @@ fn catalog(home: &std::path::Path, offset: u64) -> Result<V> {
     Ok(json!({"projects":projects,"items":items,"more":more}))
 }
 
+mod images;
 #[cfg(test)]
 mod tests;

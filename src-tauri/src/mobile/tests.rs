@@ -110,6 +110,17 @@ fn desktop_read_only() {
         v["items"].as_array().unwrap().len(),
         v["items"].as_array().unwrap().iter().any(|x| x["id"] == id)
     );
+    let album = c
+        .mobile_request(&json!({"op":"images","thread":id}), "")
+        .unwrap();
+    let images = album["images"].as_array().unwrap();
+    println!("embedded images={}", images.len());
+    for image in images.iter().take(3) {
+        let mut req = image.clone();
+        req["op"] = json!("images");
+        req["thread"] = json!(id);
+        assert!(c.mobile_request(&req, "").unwrap()["url"].is_string());
+    }
     let page = c.mobile_read(&id, "").unwrap();
     println!(
         "visible messages={} active={} more={}",

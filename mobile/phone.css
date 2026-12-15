@@ -37,3 +37,12 @@ form{background:var(--card);border:1px solid var(--line);border-radius:18px;padd
 textarea{resize:none;flex:1;border:0}
 #send{background:#146353;color:white;border:0}
 #notice{color:var(--green);font-size:13px;padding:6px 0}
+#gallery{color:var(--ink);background:var(--bg);border:none;border-radius:21px;padding:0 16px 16px;width:min(95vw,720px);max-height:90dvh}
+#gallery::backdrop{background:#0009}
+#gallery .row{justify-content:space-between;position:sticky;top:0;background:var(--bg);padding:10px 0;margin:0}
+#photos button,.photo{display:block;color:var(--green);margin:9px 0;width:100%}
+#photos img{display:block;max-width:100%;height:auto;margin:12px auto;border-radius:10px}
+#photos img.zoom{max-width:none}
+#photos{overflow:auto}
+#album{padding:6px 10px;white-space:nowrap}
+#title{flex:1}

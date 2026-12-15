@@ -20,11 +20,15 @@
   <div id="list"></div>
 </section>
 <section id="chat" hidden>
- <div class="row"><button id="back" aria-label="返回列表">‹</button><strong id="title"></strong><small id="activity"></small></div>
+ <div class="row"><button id="back" aria-label="返回列表">‹</button><strong id="title"></strong><small id="activity"></small><button id="album">图片</button></div>
  <div id="feed"><button id="older">查看更早的对话</button><div id="messages"></div></div>
  <div id="notice" role="status"></div>
  <form id="compose"><textarea id="draft" rows="2" maxlength="6000" placeholder="继续这条会话…" aria-label="消息"></textarea><button id="send" type="submit" disabled>发送 ↑</button></form>
 </section>
 <footer><span>本机 Codex · 手机接力</span><button id="forget" hidden>移除此设备</button></footer>
 </main>
+<dialog id="gallery">
+  <div class="row"><strong>会话图片</strong><button id="close">关闭</button></div>
+  <div id="photos"></div>
+</dialog>
 <script src="/phone.js"></script></html>

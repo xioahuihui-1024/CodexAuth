@@ -10,6 +10,44 @@ let db, device, current="", epoch="", projects=[], threads=[], archive=false, se
 let saved = new Map(), session=0;
 const submitted=[];
 const drafts = new Map();
+let photoSession=0;
+function photoButton(photo, label) {
+  const button=node("button", label, "photo");
+  button.onclick=async()=>{
+    if(!$("gallery").open){
+      $("photos").replaceChildren(button.cloneNode(true));
+      $("gallery").showModal();
+    }
+    const stamp=++photoSession;
+    $("photos").replaceChildren(node("p","正在从电脑读取图片…"));
+    try{
+      const result=await request({op:"images",thread:current,turn:photo.turn,index:photo.index});
+      if(stamp!==photoSession)return;
+      if(!/^data:image\/(png|jpeg|gif|webp);base64,/.test(result.url))throw Error("不支持的图片格式");
+      const img=new Image();
+      img.alt="会话图片";
+      img.onclick=()=>img.classList.toggle("zoom");
+      img.src=result.url;
+      await img.decode();
+      if(stamp!==photoSession)return;
+      $("photos").replaceChildren(img,node("small","轻点切换原始尺寸，长按可保存"));
+    }catch(e){if(stamp===photoSession)$("photos").textContent=e.message||"图片暂不可用"}
+  };
+  return button;
+}
+$("close").onclick=()=>$("gallery").close();
+$("gallery").onclose=()=>{photoSession++;$("photos").replaceChildren()};
+$("album").onclick=async()=>{
+  const stamp=++photoSession;
+  $("photos").replaceChildren(node("p","正在查找历史附件…"));
+  $("gallery").showModal();
+  try{
+    const {images}=await request({op:"images",thread:current});
+    if(stamp!==photoSession)return;
+    const buttons=images.map((p,i)=>photoButton(p,"图片 "+(i+1)+" · "+new Date(p.time).toLocaleString("zh-CN"))).reverse();
+    $("photos").replaceChildren(...(buttons.length?buttons:[node("p","此会话没有可用的内嵌图片")]));
+  }catch(e){if(stamp===photoSession)$("photos").textContent=e.message||"读取失败，请稍后再试"}
+};
 const fragment=location.hash.slice(1);
 history.replaceState(null,"","/");
 function store(value) {
@@ -116,12 +154,14 @@ function add(page,older) {
     const id=m.id||m.text;
     if(saved.has(id)){
       const row=saved.get(id);
-      if(row.textContent!==m.text)row.textContent=m.text;
+      if(!m.images?.length && row.textContent!==m.text)row.textContent=m.text;
       continue;
     }
     const echo=m.me&&!older?submitted.findIndex(row=>row.textContent===m.text):-1;
     if(echo>=0){saved.set(id,submitted.splice(echo,1)[0]);continue}
     const row=node("div",m.text,m.me?"me":"agent");
+    for(const index of m.images||[])row.append(photoButton({turn:m.turn,index},"查看图片 "+(index+1)));
+    if(!older&&!m.me&&$("notice").textContent.startsWith("已提交"))$("notice").textContent="";
     saved.set(id,row);
     rows.push(row);
   }
@@ -194,7 +234,8 @@ $("compose").onsubmit=async e=>{
       $("messages").append(bubble);
       $("feed").scrollTop=$("feed").scrollHeight;
     }
-    $("notice").textContent="已提交到电脑 · 等待 Codex";
+    $("notice").textContent="已提交到电脑";
+    setTimeout(()=>{if($("notice").textContent==="已提交到电脑")$("notice").textContent=""},3500);
   }catch(e){
     $("notice").textContent=(e.message||"未确认送达")+" 请核对桌面对话，未自动重发。";
   }finally{sending=false;$("draft").readOnly=false;await sync()}

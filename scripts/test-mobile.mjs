@@ -29,6 +29,7 @@ const server=createServer(async(req,res)=>{
   switch(msg.op){
     case "pair":key=msg.device;value={waiting:true};break;
     case "ping":value={ok:true};break;
+    case "images":value=msg.index===0?{url:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}:{images:[{turn:"turn1",index:0,time:"2026-10-02T00:00:00Z"}]};break;
     case "list":value={projects:[{id:"a",name:"CapySwitch"}],items:[{id:"test",title:"手机实测",project:"a",updated:1700000000,archived:false}]};break;
     case "read":
       value={epoch,turn:"turn1",next:msg.page?"":"page2",items:msg.page?[{id:"a",me:true,text:"历史测试"}]:[{id:"b",me:false,text:"来自电脑 <script>"}]};
@@ -60,6 +61,11 @@ try{
   await page.locator("#list button").click();
   await page.getByText("来自电脑 <script>").waitFor();
   await page.getByText("历史测试").waitFor();
+  await page.locator("#album").click();
+  await page.locator("#photos button").click();
+  await page.locator("#photos img").waitFor();
+  assert.equal(await page.locator("#photos img").evaluate(img=>img.naturalWidth),1);
+  await page.locator("#close").click();
   offline=true;
   await page.getByText("重新连接中…").waitFor();
   offline=false;epoch="two";
