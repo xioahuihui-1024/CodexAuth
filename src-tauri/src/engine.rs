@@ -246,7 +246,10 @@ impl Core {
                 self.menu()?;
                 return Ok(V::Null);
             }
-            "account:login-start" => return self.begin_login(id, None, a[1] == true),
+            "account:login-start" => {
+                return self.begin_login(id, None, a[1] == true, a[1] == "device")
+            }
+            "account:device-info" => return self.login.device_info(),
             "account:login-link" => return self.login.link(),
             "account:login-open" => return self.reopen(),
             "account:login-cancel" => {

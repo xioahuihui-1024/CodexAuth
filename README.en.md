@@ -241,6 +241,8 @@ npm start
 4. The encrypted account is added automatically; the active Codex login stays unchanged.
 5. Repeat to add more accounts, or choose “保存当前登录” (Save current login) in the same dialog. Credential file import is available in the panel's More menu.
 
+For cross-device sign-in, select **Authorize on another device (device code)** on the computer where you want to add the account. Visit the displayed official URL on your other device, enter the code and verify the account. Never share the code. This requires a compatible Codex client and device login enabled in ChatGPT security settings or workspace permissions.
+
 To use a different browser or profile on this computer, select **Don't open the default browser automatically** when adding an account. While sign-in is pending, click **Copy sign-in link** and paste it into your preferred browser. Keep the link private.
 
 If the browser selects an existing account automatically, choose the intended account on the official page. Pending sign-in can be cancelled or reopened and times out after five minutes.

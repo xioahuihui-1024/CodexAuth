@@ -75,6 +75,8 @@ pub struct Login {
     label: String,
     target: Option<String>,
     manual_browser: bool,
+    device: bool,
+    user_code: String,
     url: String,
     login_id: String,
     early: Vec<V>,
@@ -87,6 +89,13 @@ impl Login {
         }
         official(&self.url)?;
         Ok(V::String(self.url.clone()))
+    }
+
+    pub fn device_info(&self) -> Result<V> {
+        if !self.device || self.user_code.is_empty() {
+            return Err("设备码不可用".into());
+        }
+        Ok(json!({"url":self.link()?, "code":self.user_code}))
     }
 
     pub fn busy(&self) -> bool {
@@ -103,6 +112,7 @@ impl Core {
         label: &str,
         target: Option<String>,
         manual_browser: bool,
+        device: bool,
     ) -> Result<V> {
         if self.login.busy() || self.store.profile.isolated {
             return Err("已有正在进行的官方登录，或正在使用隔离环境。".into());
@@ -120,6 +130,7 @@ impl Core {
             dir: Some(dir),
             target,
             manual_browser,
+            device,
             id,
             deadline: ms() + 15000,
             label: label.trim().to_owned(),
@@ -172,15 +183,36 @@ impl Core {
             self.login_write(json!({"method":"initialized"}))?;
             self.login.step = 2;
             self.login.deadline = ms() + 15000;
+            let kind = if self.login.device {
+                "chatgptDeviceCode"
+            } else {
+                "chatgpt"
+            };
             return self.login_write(
-                json!({"id":2,"method":"account/login/start","params":{"type":"chatgpt"}}),
+                json!({"id":2,"method":"account/login/start","params":{"type":kind}}),
             );
         }
         let res = &msg["result"];
-        if res["type"] != "chatgpt" || text(&res["loginId"]).is_empty() {
+        let device = self.login.device;
+        let kind = if device {
+            "chatgptDeviceCode"
+        } else {
+            "chatgpt"
+        };
+        if res["type"] != kind || text(&res["loginId"]).is_empty() {
             return Err("Codex 登录接口不兼容，请更新 Codex。".into());
         }
-        self.login.url = text(&res["authUrl"]).to_owned();
+        if device {
+            let code = text(&res["userCode"]);
+            if code.is_empty()
+                || code.len() > 32
+                || !code.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            {
+                return Err("设备码不可用".into());
+            }
+            self.login.user_code = code.to_owned();
+        }
+        self.login.url = text(&res[if device { "verificationUrl" } else { "authUrl" }]).to_owned();
         official(&self.login.url)?;
         self.login.login_id = text(&res["loginId"]).to_owned();
         self.login.step = 3;
@@ -193,7 +225,10 @@ impl Core {
             .map(|pos| self.store.rows()[pos]["displayName"].clone());
         self.login.status =
             json!({"state":"waiting","canCancel":true,"canOpen":true,"reauthLabel":label});
-        if !self.login.manual_browser {
+        if device {
+            self.login.status =
+                json!({"state":"waiting","canCancel":true,"deviceRequest":self.login.id});
+        } else if !self.login.manual_browser {
             let _ = self.reopen();
         }
         self.changed();
@@ -250,6 +285,24 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn device_details_are_only_available_for_active_device_login() {
+        let mut l = Login {
+            dir: Some(tempfile::tempdir().unwrap()),
+            status: json!({"state":"waiting"}),
+            deadline: ms() + 300000,
+            url: "https://auth.openai.com/example".into(),
+            user_code: "TEST-ONLY".into(),
+            ..Default::default()
+        };
+        assert!(l.device_info().is_err());
+        l.device = true;
+        assert_eq!(l.device_info().unwrap()["code"], "TEST-ONLY");
+        assert!(!l.status.to_string().contains("TEST-ONLY"));
+        l.deadline = ms();
+        assert!(l.device_info().is_err());
+    }
 
     #[test]
     fn login_link_requires_a_pending_unexpired_official_login() {

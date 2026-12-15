@@ -203,7 +203,13 @@ function installFixture(appVersion, platform = "win32") {
     reauthAccount: async (id) => { fixture.calls.push(["reauth", id]); return copy(fixture.snapshot); },
     importCurrent: async (name) => { fixture.calls.push(["save", name]); return copy(fixture.snapshot); },
     getAccountLoginLink: async () => "https://auth.openai.com/example",
-    loginAccount: async (name, manual) => { fixture.manual = manual; fixture.calls.push(["login", name]); fixture.snapshot.accountLogin = { state: "waiting", message: "请完成官方登录", canOpen: true, canCancel: true }; return copy(fixture.snapshot.accountLogin); },
+    getDeviceLogin: async () => ({url: "https://auth.openai.com/example", code: "TEST-ONLY"}),
+    loginAccount: async (name, manual) => { fixture.manual = manual;
+      if (manual === "device") {
+        fixture.snapshot.accountLogin = {state: "waiting", deviceRequest: 10, canCancel: true};
+        return copy(fixture.snapshot.accountLogin);
+      }
+      fixture.calls.push(["login", name]); fixture.snapshot.accountLogin = { state: "waiting", message: "请完成官方登录", canOpen: true, canCancel: true }; return copy(fixture.snapshot.accountLogin); },
     cancelAccountLogin: async () => { fixture.snapshot.accountLogin = { state: "idle" }; return copy(fixture.snapshot.accountLogin); },
     openAccountLogin: async () => copy(fixture.snapshot.accountLogin),
     exportPortable: async (_password, scope) => {
@@ -526,6 +532,14 @@ async function run() {
     assert.equal(await evaluate("panelFixture.snapshot.current.email"), "work@example.com");
     await click('#cancelAccountLoginBtn');
     assert.equal(await evaluate("document.querySelector('#copyAccountLoginBtn').hidden"), true);
+    await click('#addAccountBtn');
+    await page.locator('#deviceLoginBtn').click({timeout:3000});
+    await page.locator('#deviceLoginCode').waitFor({state:"visible",timeout:3000});
+    assert.match(await page.textContent('#deviceLoginCode'), /TEST-ONLY/);
+    assert.equal(await page.isVisible('#copyAccountLoginBtn'), false);
+    await click('#cancelAccountLoginBtn');
+    assert.equal(await page.textContent('#deviceLoginCode'), "");
+
     assert.equal(await evaluate("document.querySelector('#accountLoginPanel').hidden"), true);
     await evaluate("panelFixture.snapshot.accountLogin = {state: 'done', message: '账号已添加，可在列表中选择切换；当前 Codex 登录未改变。'}; panelFixture.notify({scope: 'accounts'})");
     assert.equal(await evaluate("document.querySelector('#accountLoginPanel').hidden"), true, "success explanations do not remain on the page");

@@ -3,6 +3,25 @@ import { els, state } from "./context.mjs";
 import { loadDashboard } from "./dashboard.mjs";
 import { showToast, withAction } from "./feedback.mjs";
 
+let deviceRequest;
+function renderDevice(login) {
+  const request = login.state === "waiting" && login.deviceRequest;
+  if (request && request === deviceRequest) return;
+  deviceRequest = request;
+  els.deviceLoginCode.hidden = true;
+  els.deviceLoginCode.textContent = "";
+  if (!request) return;
+  api.getDeviceLogin().then(({url, code}) => {
+    if (deviceRequest !== request) return;
+    els.deviceLoginCode.textContent = url + "   " + code;
+    els.deviceLoginCode.hidden = false;
+  }).catch(() => {
+    if (deviceRequest !== request) return;
+    deviceRequest = undefined;
+    showToast(t("设备码不可用，请取消后重试"));
+  });
+}
+
 export function renderAccountLogin(login = {}) {
   const busy = ["starting", "waiting", "importing"].includes(login.state);
   const wasBusy = ["starting", "waiting", "importing"].includes(state.accountLoginState);
@@ -11,6 +30,7 @@ export function renderAccountLogin(login = {}) {
   }
   if (wasBusy && login.state === "cancelled") showToast(t("已取消登录"));
   state.accountLoginState = login.state || "idle";
+  els.deviceLoginBtn.disabled = busy;
   els.loginAccountBtn.disabled = busy;
   els.loginAccountBtn.textContent = busy ? t("等待登录完成…") : t("登录新账号");
   els.importBtn.disabled = busy;
@@ -21,6 +41,8 @@ export function renderAccountLogin(login = {}) {
     importing: t("正在保存账号…"),
   };
   els.accountLoginStatus.textContent = labels[login.state] || t((login.message || "").replace("登录并添加", "添加账号"));
+  if (login.deviceRequest) els.accountLoginStatus.textContent = t("在自己的另一台设备打开下方地址，输入设备码。请勿分享设备码。");
+  renderDevice(login);
   if (busy && els.addAccountDialog.open) els.addAccountDialog.close();
   els.copyAccountLoginBtn.hidden = login.state !== "waiting" || login.canOpen !== true;
   els.openAccountLoginBtn.hidden = login.canOpen !== true;
@@ -39,19 +61,21 @@ export function wireLogin(render) {
     });
   }
 
-  async function loginAccount() {
+  async function loginAccount(device = false) {
+    els.deviceLoginBtn.disabled = true;
     els.loginAccountBtn.disabled = true;
     try {
-      const status = await api.loginAccount(els.displayNameInput.value, els.manualBrowser.checked);
+      const status = await api.loginAccount(els.displayNameInput.value, device ? "device" : els.manualBrowser.checked);
       els.displayNameInput.value = "";
       renderAccountLogin(status);
     }
-    catch (error) { els.loginAccountBtn.disabled = false; showToast(error.message); }
+    catch (error) { els.deviceLoginBtn.disabled = false; els.loginAccountBtn.disabled = false; showToast(error.message); }
   }
 
   els.addAccountBtn.addEventListener("click", () => els.addAccountDialog.showModal());
   els.importBtn.addEventListener("click", () => importCurrent());
-  els.loginAccountBtn.addEventListener("click", loginAccount);
+  els.loginAccountBtn.addEventListener("click", () => loginAccount());
+  els.deviceLoginBtn.addEventListener("click", () => loginAccount(true));
   els.cancelAccountLoginBtn.addEventListener("click", async () => {
     try { renderAccountLogin(await api.cancelAccountLogin()); } catch (error) { showToast(error.message); }
   });
