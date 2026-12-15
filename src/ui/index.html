@@ -338,9 +338,24 @@
         </div>
       </div>
     </dialog>
+    <dialog id="mobileDialog" class="confirm-dialog" aria-labelledby="mobileTitle">
+        <div class="dialog-heading">
+          <h2 id="mobileTitle">手机接力</h2>
+          <form method="dialog"><button class="dialog-close" aria-label="Close">×</button></form>
+        </div>
+        <div class="mobile-body">
+          <strong id="mobileStatus"></strong>
+          <canvas id="mobileCode" hidden></canvas>
+          <small id="mobileEndpoint"></small>
+          <p id="mobileNote"></p>
+          <button class="primary-btn" id="mobilePrimary" hidden></button>
+          <button class="ghost-btn" id="mobileRevoke" hidden></button>
+        </div>
+    </dialog>
     <dialog id="settingsDialog" class="confirm-dialog settings-dialog" aria-labelledby="settingsTitle">
       <div class="dialog-heading">
         <h2 id="settingsTitle" data-i18n="设置">设置</h2>
+          <button type="button" class="ghost-btn" id="mobileOpen" hidden><span lang="zh">手机接力</span><span lang="en">Mobile</span></button>
         <button class="dialog-close" data-close-dialog="settingsDialog" aria-label="关闭设置" data-i18n-aria-label="关闭设置" autofocus>×</button>
       </div>
       <div class="dialog-content">

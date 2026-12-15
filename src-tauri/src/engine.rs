@@ -12,6 +12,8 @@ pub type Sender = mpsc::Sender<Event>;
 pub type Answer = oneshot::Sender<std::result::Result<V, String>>;
 pub enum Event {
     Call(String, V, Option<Answer>),
+    #[cfg(windows)]
+    Mobile(String, mpsc::Sender<String>),
     Deliver(V),
     ChildEnded(u64),
     Stop,
@@ -91,6 +93,8 @@ use std::sync::{
     Arc,
 };
 pub struct Core {
+    #[cfg(windows)]
+    pub mobile: crate::mobile::Mobile,
     pub signal: Arc<AtomicU64>,
     pub app: Option<AppHandle>,
     pub store: Store,
@@ -125,6 +129,8 @@ impl Core {
             app,
             tx,
             signal,
+            #[cfg(windows)]
+            mobile: Default::default(),
             store: Store::new(profile),
             workers: Workers::default(),
             login,
@@ -191,6 +197,7 @@ impl Core {
         if !self.store.profile.isolated {
             #[cfg(windows)]
             {
+                let _ = self.mobile_start();
                 self.apply_setup_language()?;
                 self.client_version = json!(crate::win_client::version());
             }
@@ -238,6 +245,8 @@ impl Core {
             | "gravity:restart" => return self.gravity_auth(op, &a),
             "gravity:open" => return self.open_gravity_primary(id),
             "state:get" => return Ok(self.state(a[0] == true)),
+            #[cfg(windows)]
+            "mobile:control" => return self.mobile_control(id),
             "ledger:get" => {
                 return self
                     .store
@@ -474,6 +483,12 @@ fn run(
             Ok(Event::Update(result, auto, reply)) => {
                 core.update_pending = false;
                 answer(reply, core.present_update(result, auto))
+            }
+            #[cfg(windows)]
+            Ok(Event::Mobile(packet, reply)) => {
+                if active {
+                    let _ = reply.send(core.mobile_packet(&packet).unwrap_or_default());
+                }
             }
             Ok(Event::Deliver(msg)) => core.stream(msg),
             Ok(Event::Gravity(ev)) => core.on_gravity_event(*ev),

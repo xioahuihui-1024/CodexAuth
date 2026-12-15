@@ -1,4 +1,5 @@
 {
+  "mobileControl": "mobile:control",
   "tokenLedger": "ledger:get",
   "getVersion": "app:version",
   "checkForUpdates": "updates:check",

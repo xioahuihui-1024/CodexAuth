@@ -8,6 +8,10 @@
 
 ![CapySwitch 升级引导，使用示例账号](site/assets/panel-settings.png)
 
+## 手机接力（Windows，实验功能）
+
+配置[自托管 HTTPS 中继](mobile/README.md)后，打开「设置 → 手机接力」，扫码核对标记并在电脑上批准。手机浏览器可按项目浏览历史文字对话，并向原会话发送开发任务。切换 Codex 账号后设备授权继续保留。电脑需保持在线，审批仍在桌面端处理。
+
 ## 从 CodexAuth 升级
 
 1. 从系统托盘或菜单栏退出 CodexAuth。首次安装请选择独立目录，保留旧程序和账号库。已有 Coding Auth 用户可沿用原安装位置和账号库。

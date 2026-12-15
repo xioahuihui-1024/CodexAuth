@@ -1,0 +1,21 @@
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name mobile.example.org;
+    ssl_certificate /etc/ssl/example/fullchain.pem;
+    ssl_certificate_key /etc/ssl/example/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    access_log off;
+    client_max_body_size 8m;
+    client_body_timeout 10s;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    location ~ ^/(phone\.js|phone\.css|exchange|host/poll|host/answer)?$ {
+        proxy_pass http://127.0.0.1:19176;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 45s;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_set_header Cookie "";
+    }
+    location / { return 404; }
+}

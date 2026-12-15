@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f5f7f7">
+<title>CapySwitch · 手机接力</title>
+<link rel="stylesheet" href="/phone.css">
+<main>
+<header><b>⇄</b><strong>CapySwitch</strong><small id="link">正在连接</small></header>
+<section id="pair" hidden>
+  <h1>连接你的电脑</h1>
+  <article><strong id="code">扫码配对</strong>
+  <p id="help">在电脑上打开 CapySwitch → 设置 → 手机接力，使用手机相机扫描二维码。</p></article>
+  <p>请使用自己的设备并收藏本页。请勿使用无痕浏览或分享二维码。</p>
+</section>
+<section id="home" hidden>
+  <h1>工作空间</h1>
+  <input type="search" id="search" placeholder="搜索项目或会话" aria-label="搜索">
+  <div class="row"><select id="project" aria-label="选择项目"></select><button id="archive">已归档</button></div>
+  <div id="list"></div>
+</section>
+<section id="chat" hidden>
+ <div class="row"><button id="back" aria-label="返回列表">‹</button><strong id="title"></strong><small id="activity"></small></div>
+ <div id="feed"><button id="older">查看更早的对话</button><div id="messages"></div></div>
+ <div id="notice" role="status"></div>
+ <form id="compose"><textarea id="draft" rows="2" maxlength="6000" placeholder="继续这条会话…" aria-label="消息"></textarea><button id="send" type="submit" disabled>发送 ↑</button></form>
+</section>
+<footer><span>本机 Codex · 手机接力</span><button id="forget" hidden>移除此设备</button></footer>
+</main>
+<script src="/phone.js"></script></html>

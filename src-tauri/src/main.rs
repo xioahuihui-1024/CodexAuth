@@ -32,6 +32,8 @@ mod cache;
 #[cfg(target_os = "macos")]
 mod history;
 mod jobs;
+#[cfg(windows)]
+mod mobile;
 mod reset;
 #[cfg(test)]
 mod tests;

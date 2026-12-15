@@ -345,6 +345,7 @@ fn permitted(label: &str, op: &str) -> bool {
         | "account:update"
         | "account:delete"
         | "quota:refresh-stale"
+        | "mobile:control"
         | "ledger:get"
         | "dashboard:all-accounts" => label == "main",
         _ => false,
@@ -355,6 +356,12 @@ fn valid(op: &str, a: &V) -> bool {
         return false;
     }
     match op {
+        "mobile:control" => {
+            matches!(
+                a[0].as_str(),
+                Some("status" | "pair" | "approve" | "revoke")
+            ) && a[1].is_null()
+        }
         "ledger:get" => a[0].is_boolean() && (a[1].is_null() || a[1].is_i64()),
         "updates:check" => a.as_array().is_some_and(Vec::is_empty),
         "provider:select" => matches!(a[0].as_str(), Some("codex" | "gravity")) && a[1].is_null(),

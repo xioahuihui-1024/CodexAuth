@@ -16,6 +16,7 @@ use std::{
     sync::mpsc,
     time::Duration,
 };
+mod mobile;
 const PREFIX: &str = r"\\.\pipe\";
 struct Bridge<'a> {
     core: &'a Core,

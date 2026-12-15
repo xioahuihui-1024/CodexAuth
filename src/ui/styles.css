@@ -1395,3 +1395,12 @@ html.mac-platform [data-windows-only] { display: none !important; }
   #upgradeDialog footer { padding: 12px 22px; }
 }
 #deviceLoginCode { flex-basis: 100%; overflow-wrap: anywhere; white-space: pre-wrap; font: 600 14px monospace; user-select: text; }
+
+#mobileOpen {margin-left:auto;margin-right:12px;color:var(--accent,#3477d6)}
+html:lang(en) #mobileOpen span[lang="zh"],html:not(:lang(en)) #mobileOpen span[lang="en"],#mobileOpen[hidden],#mobileDialog [hidden] {display:none!important}
+#mobileDialog {width:min(380px,94vw);max-height:94vh;overflow:auto}
+.mobile-body {display:grid;gap:12px;text-align:center;padding:12px 22px 22px;justify-items:center}
+#mobileStatus {font-size:17px;font-variant-numeric:tabular-nums}
+#mobileCode {width:min(240px,60vw,43vh);border-radius:14px;image-rendering:pixelated}
+.mobile-body p {font-size:13px;line-height:1.6;text-align:left;opacity:.8;margin:0}
+#mobilePrimary {background:#155d50;color:white;border:0;padding:10px 18px;border-radius:12px;cursor:pointer}

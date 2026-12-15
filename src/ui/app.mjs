@@ -15,6 +15,9 @@ import { api, t } from "./shared/ui.mjs";
 document.documentElement.classList.toggle("custom-titlebar", api.platform === "win32");
 document.documentElement.classList.toggle("mac-platform", api.platform === "darwin");
 
+import { wireMobile } from "./panel/mobile.mjs";
+wireMobile();
+
 let revision = 0;
 
 function render(snapshot) {
