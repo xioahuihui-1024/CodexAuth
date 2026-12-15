@@ -32,10 +32,12 @@ const server=createServer(async(req,res)=>{
     case "images":value=msg.index===0?{url:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}:{images:[{turn:"turn1",index:0,time:"2026-10-02T00:00:00Z"}]};break;
     case "list":value={projects:[{id:"a",name:"CapySwitch"}],items:[{id:"test",title:"手机实测",project:"a",updated:1700000000,archived:false}]};break;
     case "read":
-      value={epoch,turn:"turn1",next:msg.page?"":"page2",items:msg.page?[{id:"a",me:true,text:"历史测试"}]:[{id:"b",me:false,text:"来自电脑 <script>"}]};
+      value={epoch,turn:"turn1",models:[{id:"gpt-demo",efforts:["medium","high"]}],next:msg.page?"":"page2",items:msg.page?[{id:"a",me:true,text:"历史测试",images:[0],turn:"turn1"}]:[{id:"b",me:false,text:"来自电脑 <script>",files:[{id:"f",name:"sample.pdf",size:3,type:"application/pdf",link:"[pdf](sample.pdf)"}]}]};
       if(sent&&!msg.page)value.items.push({id:"c",me:true,text:"来自手机"});
       break;
+    case "file":assert.equal(msg.handle,"f");value={data:"YWJj"};break;
     case "send":
+      assert.equal(msg.model,"gpt-demo");assert.equal(msg.thinking,"high");assert.equal(Buffer.from(msg.photo,"base64url")[0],255);
       assert.equal(msg.epoch,"two");assert.equal(msg.text,"来自手机");
       sent++;value={sent:true};break;
     default:throw Error("unexpected action");
@@ -61,6 +63,12 @@ try{
   await page.locator("#list button").click();
   await page.getByText("来自电脑 <script>").waitFor();
   await page.getByText("历史测试").waitFor();
+  await page.locator(".inline-img").click();
+  await page.locator("#image-preview-save-link").waitFor();
+  await page.locator("#image-preview-close-button").click();
+  const download=page.waitForEvent("download");
+  await page.locator(".attachment").click();
+  assert.equal((await download).suggestedFilename(),"sample.pdf");
   await page.locator("#album").click();
   await page.locator("#photos button").click();
   await page.locator("#photos img").waitFor();
@@ -70,6 +78,11 @@ try{
   await page.getByText("重新连接中…").waitFor();
   offline=false;epoch="two";
   await page.getByText(/电脑已切换账号/).waitFor();
+  await page.locator("#model").selectOption("gpt-demo");
+  await page.locator("#effort").selectOption("high");
+  const image=await page.screenshot();
+  await page.locator("#file").setInputFiles({name:"test.png",mimeType:"image/png",buffer:image});
+  await page.locator("#thumb").waitFor();
   await page.locator("#draft").fill("来自手机");
   await page.locator("#send").click();
   await page.locator("#messages .me").filter({hasText:"来自手机"}).waitFor();

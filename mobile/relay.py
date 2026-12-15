@@ -55,7 +55,7 @@ class Relay(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy",
-                         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; "
+                         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data: blob:; media-src blob:; "
                          "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
         self.end_headers()
         self.wfile.write(body)
@@ -83,7 +83,7 @@ class Relay(BaseHTTPRequestHandler):
             return self.reply(404)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= (95000 if phone else 8388608):
+            if not 0 < size <= (4050000 if phone else 8388608):
                 return self.reply(413)
             v = json.loads(self.rfile.read(size))
             if not isinstance(v, dict):
@@ -118,7 +118,7 @@ def exchange(path, v):
                         return 200, {"id": key, "box": item["box"]}
                 lock.wait(max(0, until - time.monotonic()))
             return 204, b""
-        if not isinstance(envelope, str) or not re.fullmatch("[A-Za-z0-9_-]{38,90000}", envelope):
+        if not isinstance(envelope, str) or not re.fullmatch("[A-Za-z0-9_-]{38,4000000}", envelope):
             return 400, b""
         if not hmac.compare_digest(route, current) or time.monotonic() - last_poll > 45:
             return 503, b""

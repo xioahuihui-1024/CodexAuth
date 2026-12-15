@@ -38,7 +38,7 @@ fn cipher(k: &str) -> Result<Aes256Gcm> {
 }
 fn open(k: &str, packet: &str) -> Result<(V, String)> {
     let bytes = B.decode(packet).map_err(|_| BAD)?;
-    if bytes.len() < 29 || bytes.len() > 65536 {
+    if bytes.len() < 29 || bytes.len() > 3_000_000 {
         return Err(BAD.into());
     }
     let (iv, body) = bytes.split_at(12);
@@ -87,6 +87,7 @@ pub struct Mobile {
     running: Option<Arc<AtomicBool>>,
     last: i64,
     pub pages: HashMap<String, (String, V)>,
+    files: HashMap<String, files::Attachment>,
 }
 impl Drop for Mobile {
     fn drop(&mut self) {
@@ -177,7 +178,7 @@ impl Core {
                     if res.status() == 204 {
                         continue;
                     }
-                    let Some(v) = data::limited(res, 100000)
+                    let Some(v) = data::limited(res, 4_100_000)
                         .ok()
                         .and_then(|b| serde_json::from_slice::<V>(&b).ok())
                     else {
@@ -308,11 +309,23 @@ impl Core {
         if op == "images" {
             return images::read(&self.store.home, &db, id, r);
         }
+        if op == "file" {
+            return self.mobile.chunk(id, r);
+        }
+        if op == "photo" {
+            return uploads::read(id, text(&r["photo"]));
+        }
+        let cwd: String =
+            db.query_row("SELECT cwd FROM threads WHERE id=?", [id], |row| row.get(0))?;
         drop(db);
         let account = text(&self.store.index["activeAccountId"]).to_owned();
         let epoch = hash(&format!("{}:{account}", self.mobile.secret()));
         if op == "read" {
             let mut v = self.mobile_read(id, text(&r["page"]))?;
+            self.mobile.attachments(id, &cwd, &mut v["items"]);
+            if text(&r["page"]).is_empty() {
+                v["models"] = models::options(&self.store.home);
+            }
             v["epoch"] = json!(epoch);
             v["archived"] = json!(archived);
             return Ok(v);
@@ -336,7 +349,15 @@ impl Core {
         }
         device["sent"] = V::Object(sent);
         self.mobile_save(device)?;
-        self.mobile_send(id, prompt, &account)
+        let mut request = r.clone();
+        if let Some(photo) = r["photo"].as_str() {
+            let path = uploads::save(id, photo)?;
+            request["text"] = json!(format!(
+                "{prompt}\n\n[手机图片] 请先用图片查看工具读取附件：{}",
+                path.display()
+            ));
+        }
+        self.mobile_send(id, &request, &account)
     }
 }
 fn norm(s: &str) -> String {
@@ -413,6 +434,9 @@ fn catalog(home: &std::path::Path, offset: u64) -> Result<V> {
     Ok(json!({"projects":projects,"items":items,"more":more}))
 }
 
+mod files;
 mod images;
+pub(crate) mod models;
 #[cfg(test)]
 mod tests;
+pub(crate) mod uploads;

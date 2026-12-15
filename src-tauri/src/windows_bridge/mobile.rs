@@ -115,9 +115,10 @@ impl Core {
                 } else {
                     body
                 };
+                let (body, photo) = crate::mobile::uploads::split(id, &body);
                 if !body.is_empty() || start != image_index {
                     items
-                        .push(json!({"id":item["id"],"me":item["type"]!="agentMessage","text":body,"images":(start..image_index).collect::<Vec<_>>(),"turn":turn_id}))
+                        .push(json!({"id":item["id"],"me":item["type"]!="agentMessage","text":body,"images":(start..image_index).collect::<Vec<_>>(),"turn":turn_id,"photo":photo}))
                 }
             }
         }
@@ -141,9 +142,11 @@ impl Core {
             next = hash(&cursor.to_string());
             self.mobile.pages.insert(next.clone(), (id.into(), cursor));
         }
-        Ok(json!({"items":items,"turn":turn_id,"next":next,"active":t["status"]["type"]=="active"}))
+        Ok(
+            json!({"items":items,"turn":turn_id,"next":next,"active":t["status"]["type"]=="active","model":t["model"],"thinking":t["reasoningEffort"]}),
+        )
     }
-    pub fn mobile_send(&self, id: &str, prompt: &str, account: &str) -> Result<V> {
+    pub fn mobile_send(&self, id: &str, request: &V, account: &str) -> Result<V> {
         self.store.writable()?;
         let bridge = Bridge::connect(self)?;
         let t = bridge.call(
@@ -161,12 +164,12 @@ impl Core {
         {
             return Err(BUSY.into());
         }
-        let res = bridge.call(
-            "send_message_to_thread",
-            json!({"threadId":id,"hostId":"local","prompt":prompt}),
-            id,
-            None,
+        let args = crate::mobile::models::arguments(
+            request,
+            &t["thread"]["model"],
+            &crate::mobile::models::options(&self.store.home),
         )?;
+        let res = bridge.call("send_message_to_thread", args, id, None)?;
         if res["threadId"] != id || !res["turnId"].is_string() {
             return Err(BUSY.into());
         }

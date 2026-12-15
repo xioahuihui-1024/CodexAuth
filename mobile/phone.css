@@ -46,3 +46,32 @@ textarea{resize:none;flex:1;border:0}
 #photos{overflow:auto}
 #album{padding:6px 10px;white-space:nowrap}
 #title{flex:1}
+/* Mobile conversation controls */
+.hidden {display:none!important}
+#chat{position:relative}
+#compose{display:block;padding:8px;box-shadow:0 4px 20px #11272f09}
+#composer-next-turn-settings{display:flex;align-items:center;gap:6px}
+#compose textarea{display:block;width:100%;padding:6px 8px;line-height:1.5}
+#compose select{appearance:none;background:var(--bg);font-size:12px;color:var(--ink);border:0;padding:7px 8px;min-height:38px;text-overflow:ellipsis;font-weight:600}
+#compose #model{flex:1.5}
+#compose #effort{flex:1;max-width:98px}
+#pick,#send{flex:0 0 39px;width:39px;min-height:39px;height:39px;font-size:23px;padding:0;border-radius:50%}
+#pick{color:var(--green)}
+#picked{display:flex;align-items:center;gap:10px;padding:5px}
+#thumb{width:66px;height:66px;border-radius:12px;object-fit:cover}
+#removePhoto,.copy{border:0;background:none;color:var(--muted);padding:4px 0;display:block;font-size:12px;min-height:30px}
+#messages .agent{margin:14px 0}
+#messages .me:has(.inline-img){min-width:60%}
+.inline-img{display:block;max-width:100%;max-height:320px;object-fit:contain;border-radius:12px;cursor:zoom-in;margin:10px 0}
+.inline-file,.attachment{display:block;max-width:100%;margin:10px 0;overflow:hidden;overflow-wrap:anywhere}
+.inline-file a,.attachment{font-size:14px;color:var(--green);font-weight:600;text-align:left}
+.inline-file audio,.inline-file video{display:block;width:100%;max-height:350px;border-radius:14px}
+#latest{position:absolute;right:12px;bottom:calc(var(--mobile-composer-height,120px) + 35px);color:var(--green);box-shadow:0 3px 16px #0002;font-size:12px}
+#image-preview-overlay{position:fixed;inset:0;z-index:4;background:#0e1418f7;color:#fff;display:flex;flex-direction:column;justify-content:center}
+#image-preview-overlay .bar{display:flex;align-items:center;justify-content:space-between;padding:18px;gap:12px}
+#image-preview-overlay a{color:#96e6d2;white-space:nowrap}
+#image-preview-title{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.zoom-area{overflow:auto;max-height:84dvh}
+#image-preview-img{display:block;max-width:100%;max-height:80dvh;margin:auto;object-fit:contain}
+#image-preview-img.full{max-width:none;max-height:none}
+@media(max-width:420px){main{padding-left:12px;padding-right:12px}header{padding-bottom:3px}#chat .row{margin:2px 0}#composer-next-turn-settings{gap:4px}#compose select{padding:6px;font-size:11px}footer{font-size:11px}}

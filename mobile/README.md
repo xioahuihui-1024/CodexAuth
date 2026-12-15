@@ -23,3 +23,10 @@
 ## 验证
 
 在仓库根目录运行 `npm test` 和 `node scripts/test-mobile.mjs`。浏览器测试使用独立临时数据。Windows 真机只读检查可在当前 Codex 项目环境中运行 `cargo test --manifest-path src-tauri/Cargo.toml desktop_read_only -- --ignored --nocapture`。
+
+## 输入框、模型与附件
+
+- 点击输入框旁的加号选择照片。系统支持时可直接拍照。每条消息可附一张图，手机将其转为最长边 2048 像素、最多 2.1 MB 的 JPEG。发送后保存在电脑的 `%LOCALAPPDATA%\CapySwitchMobile\Photos` 下，以会话 ID 分目录。消息附带本机路径，Codex 需要具备读取权限。图片会留在电脑，撤销授权不会删除图片。
+- 模型列表读取本机 Codex 缓存。默认跟随当前会话，可为下一次提交选择模型和对应推理强度。仅显示桌面发送接口可接受的档位，账户实际可用性以 Codex 返回为准。运行中的任务不会被强制切换。
+- 消息中的原图可直接预览。项目目录内由助手以 Markdown 链接提供的常用图片、文档、音视频和 ZIP 可分块下载，单文件上限 128 MiB。小图片按可见区域自动加载。音视频点击后下载到浏览器内存再播放，具体格式受浏览器支持限制。仅限本会话已关联的文件，不提供通用文件浏览。
+- 复用 [Mobile Codex Remote](https://github.com/lanchoxie/remote_codex/tree/51d4fcc7a12fa62b2a5293a1555f653e7ee6ac5d/apps/mobile-web/public) 的 image-preview.js 与 ui/composer-mobile-layout.js。原始 MIT 许可及版权声明保留在 phone.js 开头。
