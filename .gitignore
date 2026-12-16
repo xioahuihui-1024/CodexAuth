@@ -26,3 +26,25 @@ config.toml.coding-auth-backup-*
 *.sqlite-*
 src-tauri/target/
 src-tauri/gen/
+
+# Private relay deployment, device state and local signing material
+*.env
+*.env.local
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.sqlite3
+*.sqlite3-*
+*.apk
+/mobile/*
+!/mobile/README.md
+!/mobile/capyswitch-mobile.service
+!/mobile/configure.ps1
+!/mobile/index.html
+!/mobile/nginx.conf.example
+!/mobile/phone.css
+!/mobile/phone.js
+!/mobile/relay.py

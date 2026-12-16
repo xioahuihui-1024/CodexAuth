@@ -2,6 +2,8 @@
 
 # CapySwitch
 
+**Windows mobile access (experimental)** is off by default. Deploy [your own HTTPS relay](mobile/README.md) before pairing. No shared server or credentials are included. Keep local relay settings, TLS keys and pairing data outside the repository.
+
 [中文](README.md) · [Downloads](https://github.com/GboyCode/CodexAuth/releases) · [0.3.0 upgrade guide](docs/releases/0.3.0.md)
 
 **CodexAuth is now CapySwitch.** Look for the new capybara icon. Manage Codex and Antigravity accounts and quotas in the panel and widget on Windows and macOS.

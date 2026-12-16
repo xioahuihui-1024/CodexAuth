@@ -108,6 +108,7 @@ pub struct Core {
     pub client: Option<String>,
     pub gravity_flow: crate::antigravity::AuthFlow,
     pub gravity_cli: Option<crate::antigravity::cli::CliInfo>,
+    pub gravity_plans: crate::antigravity::tier::PlanQueue,
     pub gravity_usage_job: Option<crate::antigravity::UsageJob>,
     pub gravity_auto: crate::antigravity::GravityAuto,
     pub client_version: V,
@@ -145,6 +146,7 @@ impl Core {
             client: None,
             gravity_flow: crate::antigravity::AuthFlow::default(),
             gravity_cli: None,
+            gravity_plans: Default::default(),
             gravity_usage_job: None,
             gravity_auto: crate::antigravity::GravityAuto::new(),
         }
@@ -252,7 +254,11 @@ impl Core {
                     .store
                     .ledger_data(a[0] == true, a[1].as_i64().unwrap_or(0))
             }
-            "dashboard:all-accounts" => return Ok(self.dashboard()),
+            "dashboard:all-accounts" => {
+                // Fold newer local Codex usage into the same snapshot as the grid.
+                let _ = self.quota(false);
+                return Ok(self.dashboard());
+            }
             "quota:get" if a[0]["online"] == true => return self.refresh_current_quota(),
             "quota:get" => return self.quota(a[0]["force"] == true),
             "quota:refresh-stale" => return self.stale(),
