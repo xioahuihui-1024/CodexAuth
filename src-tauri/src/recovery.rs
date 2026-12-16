@@ -133,6 +133,22 @@ fn tier(row: &V) -> u8 {
         _ => 4,
     }
 }
+// Rank only live 5h deadlines. A weekly reset cannot stand in for one.
+fn order_key(row: &V) -> (i64, i64, u8, i64) {
+    let q = &row["quotaSnapshot"];
+    let w = &q["session"];
+    let used = |v: &V| v["usedPercent"].as_f64().map(|p| (p * 100.).round() as i64);
+    let bottleneck = windows(q).filter_map(used).max().unwrap_or(10001);
+    if w["windowMinutes"].as_f64() == Some(300.) && quota::available(q) == Some(true) {
+        return (
+            w["resetsAt"].as_f64().unwrap_or_default() as i64,
+            used(w).unwrap_or(10001),
+            tier(row),
+            bottleneck,
+        );
+    }
+    (9_007_199_254_740_991, 10001, tier(row), bottleneck)
+}
 fn retry_at(q: &V) -> i64 {
     let depleted = windows(q).any(|w| w["usedPercent"].as_f64().unwrap_or(0.) >= 98.);
     windows(q)
@@ -356,38 +372,36 @@ impl Core {
         }
         Ok(())
     }
+    pub(crate) fn switch_key(&self, row: &V) -> Option<(i64, i64, u8, i64)> {
+        let id = text(&row["id"]);
+        if tried(&self.recovery.journal["pending"], id)
+            || row["needsReauth"] == true
+            || excluded(row, &self.recovery.journal["excluded"][id])
+        {
+            return None;
+        }
+        let q = &row["quotaSnapshot"];
+        let depleted = windows(q).any(|w| {
+            w["usedPercent"].as_f64().is_some_and(|p| p >= 98.)
+                && w["resetsAt"]
+                    .as_f64()
+                    .is_none_or(|t| t <= 0. || t * 1000. > ms() as f64)
+        });
+        if depleted && !(cfg!(windows) && self.store.setting("autoResetOnWeeklyLimit") == true) {
+            return None;
+        }
+        Some(order_key(row))
+    }
     fn candidate(&mut self, source: &str) -> Result<Option<Candidate>> {
         let mut rows = vec![];
         for row in self.store.rows() {
             let id = text(&row["id"]);
-            if id == source
-                || tried(&self.recovery.journal["pending"], id)
-                || row["needsReauth"] == true
-                || excluded(row, &self.recovery.journal["excluded"][id])
-            {
+            if id == source {
                 continue;
             }
-            let q = &row["quotaSnapshot"];
-            let depleted = windows(q).any(|w| {
-                w["usedPercent"].as_f64().is_some_and(|p| p >= 98.)
-                    && w["resetsAt"]
-                        .as_f64()
-                        .is_none_or(|t| t <= 0. || t * 1000. > ms() as f64)
-            });
-            if depleted && !(cfg!(windows) && self.store.setting("autoResetOnWeeklyLimit") == true)
-            {
-                continue;
+            if let Some(key) = self.switch_key(row) {
+                rows.push((key, id.to_owned()));
             }
-            let next = windows(q)
-                .filter_map(|w| w["resetsAt"].as_f64().map(|v| v as i64))
-                .filter(|s| *s > ms() / 1000)
-                .min()
-                .unwrap_or(i64::MAX);
-            let used = windows(q)
-                .filter_map(|w| w["usedPercent"].as_f64().map(|v| (v * 100.) as i64))
-                .max()
-                .unwrap_or(10001);
-            rows.push((tier(row), next, used, id.to_owned()))
         }
         rows.sort();
         let mut credits = vec![];
@@ -399,7 +413,7 @@ impl Core {
                         "verified" | "not-sent"
                     )
             });
-        for (priority, _, _, id) in rows {
+        for ((_, _, priority, _), id) in rows {
             self.assert_active(source)?;
             let Ok(q) = self.recovery_quota(&id) else {
                 continue;
@@ -730,6 +744,20 @@ fn same_goal(g: &V, other: Option<&V>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn five_hour_deadline_precedes_plan_and_weekly_reset() {
+        let t = ms() / 1000;
+        let key = |plan: &str, reset: i64, used: i64, week: i64| {
+            order_key(&json!({"identity":{"planType":plan},
+            "quotaSnapshot":{"session":{"windowMinutes":300,"resetsAt":reset,"usedPercent":used},
+            "weekly":{"resetsAt":week,"usedPercent":10}}}))
+        };
+        let first = key("business", t + 60, 0, t + 90000);
+        assert!(first < key("plus", t + 120, 0, t + 1));
+        assert!(first < key("plus", t + 60, 10, t + 1));
+        assert!(first < key("plus", t - 1, 0, t + 1));
+        assert!(first < key("plus", t + 1, 98, t + 1));
+    }
     #[test]
     fn fallback_only_retries_waiting_jobs_and_never_loops() {
         let q = json!({"allowed":false});

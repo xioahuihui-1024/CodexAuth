@@ -158,6 +158,7 @@ impl Auth {
                     "subscriptionStatus",
                     "quotaSnapshot",
                     "quotaSnapshotUpdatedAt",
+                    "quotaSamples",
                     "onlineQuotaStatus",
                 ],
             );

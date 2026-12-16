@@ -509,6 +509,34 @@ async function run() {
       await panelFixture.notify({scope:'accounts'});
       return values;
     })()`), ["low","ready","blocked","blocked","check","check","check","check"]);
+    assert.deepEqual(await evaluate(`(async () => {
+      const f = panelFixture, original = f.snapshot.accounts;
+      const now = Date.now(), at = Math.floor(now / 1000);
+      f.snapshot.accounts = [
+        {...original[0], quotaPace:{session:{rate:60,minutes:25,at:now}}},
+        {...original[1], switchKey:[at+120,100,0,0]},
+        {...original[1], id:'earlier', displayName:'First', switchKey:[at+60,0,1,0]},
+        original[2], original[3]
+      ];
+      await f.notify({scope:'accounts'});
+      const card = document.querySelector('[data-account-id=earlier]');
+      const result = [card.querySelector('.queue-rank').textContent, card.style.order,
+        document.querySelector('.pace-summary span').textContent.includes('用尽'),
+        document.querySelector('#accountList').classList.contains('dense-list')];
+      const input = document.querySelector('.account-filter');
+      input.value = 'first';
+      input.dispatchEvent(new Event('input'));
+      result.push(document.querySelectorAll('#accountList article:not([hidden])').length);
+      input.value = '';
+      input.dispatchEvent(new Event('input'));
+      const sort = document.querySelector('.queue-order');
+      sort.click();
+      result.push(card.style.order);
+      sort.click();
+      f.snapshot.accounts = original;
+      await f.notify({scope:'accounts'});
+      return result;
+    })()`), ["#1","1",true,true,1,""]);
     for (const width of [860, 900, 1040]) {
       await page.setViewportSize({width: width, height: 720}); await settle();
       assert.equal(await evaluate("document.documentElement.scrollWidth > window.innerWidth"), false, `horizontal overflow at ${width}`);

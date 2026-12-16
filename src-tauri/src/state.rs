@@ -108,6 +108,11 @@ impl Core {
             v["accessTokenExpired"] = json!(t <= ms())
         }
         v["quotaSnapshot"] = quota::public(r);
+        if v["isActive"] == true {
+            v["quotaPace"] = quota::pace(r);
+        } else {
+            v["switchKey"] = json!(self.switch_key(r));
+        }
         v["nextQuotaCheck"] = self
             .schedule
             .next(r, self.store.setting("autoRefreshQuota") != false);

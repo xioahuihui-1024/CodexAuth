@@ -454,6 +454,7 @@ impl Core {
                         .is_ok_and(|a| a.key() == key(&row["identity"]))
                 {
                     self.store.edit(|idx| {
+                        sample(&mut idx["accounts"][i], &q);
                         idx["accounts"][i]["quotaSnapshot"] = q;
                         idx["accounts"][i]["quotaSnapshotUpdatedAt"] = now();
                         Ok(())
@@ -498,4 +499,100 @@ mod attribution_tests {
         );
         assert_eq!(log_identity("untagged", &identity), None);
     }
+}
+
+// Numeric samples only, bounded to one hour per window and account.
+pub(crate) fn sample(row: &mut V, q: &V) {
+    let at = time(&q["checkedAt"]);
+    if at <= 0 || at < time(&row["lastSwitchedAt"]) || at > ms() + 60000 {
+        return;
+    }
+    for kind in ["session", "weekly"] {
+        let w = &q[kind];
+        let Some(used) = w["usedPercent"]
+            .as_f64()
+            .filter(|x| (0.0..=100.0).contains(x))
+        else {
+            continue;
+        };
+        if w["resetsAt"].as_f64().unwrap_or_default() * 1000. <= at as f64 {
+            continue;
+        }
+        let mut points = row["quotaSamples"][kind]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let last = points.last().unwrap_or(&V::Null);
+        if last[0].as_i64().unwrap_or_default() >= at {
+            continue;
+        }
+        if last[2] != w["resetsAt"]
+            || last[1].as_f64().unwrap_or_default() > used
+            || at - last[0].as_i64().unwrap_or_default() > 900000
+        {
+            points.clear();
+        }
+        let since = time(&row["lastSwitchedAt"]).max(at - 3600000);
+        points.retain(|p| p[0].as_i64().unwrap_or_default() >= since);
+        if points
+            .last()
+            .is_some_and(|p| at - p[0].as_i64().unwrap_or_default() < 60000)
+        {
+            continue;
+        }
+        points.push(json!([at, used, w["resetsAt"]]));
+        row["quotaSamples"][kind] = V::Array(points);
+    }
+}
+pub(crate) fn pace(row: &V) -> V {
+    let mut out = json!({});
+    for kind in ["session", "weekly"] {
+        let Some(samples) = row["quotaSamples"][kind].as_array() else {
+            continue;
+        };
+        if samples.len() < 3 {
+            continue;
+        }
+        let a = &samples[0];
+        let b = &samples[samples.len() - 1];
+        let start = a[0].as_i64().unwrap_or_default();
+        let end = b[0].as_i64().unwrap_or_default();
+        let change = b[1].as_f64().unwrap_or_default() - a[1].as_f64().unwrap_or_default();
+        if start >= time(&row["lastSwitchedAt"])
+            && end - start >= 600000
+            && change >= 2.
+            && b[2] == row["quotaSnapshot"][kind]["resetsAt"]
+        {
+            out[kind] = json!({"rate":change*3600000./(end-start) as f64,"at":end,"minutes":(end-start)/60000});
+        }
+    }
+    out
+}
+#[test]
+fn usage_pace_requires_consistent_readings() {
+    let mut row = json!({});
+    let mut q = json!({"session":{"resetsAt":ms()/1000+3600}});
+    for (i, stamp) in [
+        "2025-01-01T00:00:00Z",
+        "2025-01-01T00:05:00Z",
+        "2025-01-01T00:10:00Z",
+    ]
+    .iter()
+    .enumerate()
+    {
+        q["checkedAt"] = json!(stamp);
+        q["session"]["usedPercent"] = json!(i * 2);
+        sample(&mut row, &q);
+        row["quotaSnapshot"] = q.clone();
+        if i < 2 {
+            assert!(pace(&row)["session"].is_null());
+        }
+    }
+    assert_eq!(pace(&row)["session"]["rate"], 24.);
+    row["lastSwitchedAt"] = json!("2025-01-01T00:06:00Z");
+    assert!(pace(&row)["session"].is_null());
+    q["checkedAt"] = json!("2025-01-01T00:15:00Z");
+    q["session"]["resetsAt"] = json!(ms() / 1000 + 7200);
+    sample(&mut row, &q);
+    assert_eq!(row["quotaSamples"]["session"].as_array().unwrap().len(), 1);
 }

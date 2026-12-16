@@ -1449,3 +1449,23 @@ html:lang(en) #mobileOpen span[lang="zh"],html:not(:lang(en)) #mobileOpen span[l
 .quota-pair .quota-gauge strong { font-size:14px; }
 .quota-plan .plan-threshold { margin-left:0; font-size:12px; }
 @media (max-width:850px) { .plan-threshold { display:none; } }
+
+#accountsPage .account-toolbar h2 { flex:none; }
+#accountsPage .account-filter { min-width:0; width:clamp(92px,18vw,240px); height:32px; margin-left:auto; padding:0 11px; font-size:13px; border:1px solid var(--line); background:var(--surface); border-radius:9px; }
+.queue-order { flex:none; color:#3459a2; font-size:12px; padding:5px 8px; background:#e7effe; border:0; border-radius:8px; }
+.queue-rank { flex:none; color:#315baf; font:600 12px var(--font-mono); }
+.pace-summary { min-width:0; max-width:38%; margin-left:auto; text-align:right; font-size:12px; color:#d4dcf6; }
+.pace-summary > * { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pace-summary strong { color:#b7f4d5; font-size:13px; margin-bottom:4px; }
+#accountList .account-card[hidden] { display:none; }
+.queue-empty { padding:24px; text-align:center; color:var(--muted); }
+#accountList.dense-list { gap:5px; }
+#accountList.dense-list .account-card { padding:8px 12px; border-radius:10px; }
+#accountList.dense-list .account-meta { min-height:0; display:flex; gap:10px; }
+.dense-list .account-meta span:last-child { flex:none; }
+.dense-list .quota-gauge { row-gap:3px; }
+.dense-list .quota-track { height:4px; }
+@media(max-width:720px) {
+  #accountsPage .account-toolbar { flex-wrap:wrap; }
+  .pace-summary { max-width:32%; }
+}

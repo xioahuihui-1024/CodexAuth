@@ -301,6 +301,7 @@ impl Core {
             {
                 r["autoResetAttempt"]["status"] = json!("verified");
             }
+            quota::sample(r, &q);
             r["quotaSnapshot"] = q.clone();
             r["quotaSnapshotUpdatedAt"] = q["checkedAt"].clone();
             r["onlineQuotaStatus"] = json!({
