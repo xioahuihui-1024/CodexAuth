@@ -351,7 +351,7 @@ impl Core {
         device["sent"] = V::Object(sent);
         self.mobile_save(device)?;
         let mut request = r.clone();
-        request["text"] = json!(uploads::attach(id,prompt,r)?);
+        request["text"] = json!(uploads::attach(id, prompt, r)?);
         request.as_object_mut().ok_or(BAD)?.remove("photos");
         request.as_object_mut().ok_or(BAD)?.remove("photo");
         self.mobile_send(id, &request, &account)

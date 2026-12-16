@@ -30,6 +30,7 @@ if ($Publish) {
     $newCode = [int]([xml](Get-Content android/AndroidManifest.xml -Raw)).manifest.versionCode
     if ($newCode -le $oldCode) { throw 'Increase Android versionCode' }
 }
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
 npm.cmd run test:tauri
 npm.cmd run test:ui
 node scripts/test-mobile.mjs
