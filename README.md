@@ -2,7 +2,7 @@
 
 # CapySwitch
 
-[Windows + Android](https://github.com/xioahuihui-1024/CodexAuth/releases/latest) · [Release automation](docs/custom-build.md)
+[Android 0.2.0](https://github.com/xioahuihui-1024/CodexAuth/releases/tag/android-v0.2.0) · [Windows 定制版](https://github.com/xioahuihui-1024/CodexAuth/releases/latest) · [Release automation](docs/custom-build.md)
 
 [English](README.en.md) · [下载与发行说明](https://github.com/xioahuihui-1024/CodexAuth/releases) · [0.3.0 升级指南](docs/releases/0.3.0.md)
 

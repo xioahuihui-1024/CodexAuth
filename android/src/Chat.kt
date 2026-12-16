@@ -96,7 +96,9 @@ fun Main.chat(t:CodexThread){
    for(i in 0 until (images?.length()?:0))image(obj("op" to "images","turn" to m.getString("turn"),"index" to images!!.getInt(i)))
    if(!m.isNull("photo"))image(obj("op" to "photo","photo" to m.getString("photo")))
    for(f in files){
-     row.add(button("↓ "+f.getString("name")){
+     val video=f.optString("type").startsWith("video/")
+     if(video)row.add(button("▶  "+f.getString("name"),true){watchVideo(client,id,f)},gap=8)
+     row.add(button(if(video)"另存视频" else "↓ "+f.getString("name")){
        export=f.put("thread",id);pickerScreen=token
        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{
          type=f.getString("type");addCategory(Intent.CATEGORY_OPENABLE);putExtra(Intent.EXTRA_TITLE,f.getString("name"))

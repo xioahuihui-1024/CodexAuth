@@ -2,7 +2,7 @@
 
 # CapySwitch
 
-[Windows + Android](https://github.com/xioahuihui-1024/CodexAuth/releases/latest) · [Release automation](docs/custom-build.md)
+[Android 0.2.0](https://github.com/xioahuihui-1024/CodexAuth/releases/tag/android-v0.2.0) · [Windows](https://github.com/xioahuihui-1024/CodexAuth/releases/latest) · [Release automation](docs/custom-build.md)
 
 **Windows mobile access (experimental)** is off by default. Deploy [your own HTTPS relay](mobile/README.md) before pairing. No shared server or credentials are included. Keep local relay settings, TLS keys and pairing data outside the repository.
 

@@ -33,11 +33,13 @@ jobs:
           if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_NAME -ne "build-v$v") { throw 'Tag mismatch' }
           $last = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
           if ($last -notmatch '^capyswitch-v(\d+\.\d+\.\d+)$' -or [version]$v -le [version]$Matches[1]) { throw 'Bump the desktop version' }
-          git diff --exit-code --quiet $last HEAD -- android
           $mobile = ([xml](Get-Content android/AndroidManifest.xml -Raw)).manifest.versionName
           if ($mobile -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid Android version' }
           $apk = "CapySwitch-Android-$mobile.apk"
-          gh release download $last -p $apk -p SHA256SUMS.txt -D release
+          $source = $last
+          if (git tag --list "android-v$mobile") { $source = "android-v$mobile" }
+          git diff --exit-code --quiet $source HEAD -- android
+          gh release download $source -p $apk -p SHA256SUMS.txt -D release
           $sha = (Get-FileHash "release/$apk").Hash.ToLowerInvariant()
           if ((Get-Content release/SHA256SUMS.txt) -notcontains "$sha  $apk") { throw 'APK checksum mismatch' }
           "VERSION=$v" >> $env:GITHUB_ENV

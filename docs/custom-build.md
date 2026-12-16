@@ -14,4 +14,8 @@
 
 ## 仅桌面更新
 
-向 main 当前提交推送与新版号匹配的 build-vX.Y.Z 标签，或在 Actions 手动运行 Custom desktop release。工作流要求版本号递增，核对 Android 目录与上一正式版完全相同，校验并复用已签名的 APK，自动测试和构建 Windows，发布 capyswitch-vX.Y.Z。Android 目录发生变化时会停止，请用上述本机联合发布流程。不要使用纯数字标签，它会触发上游原有发布流程。
+向 main 当前提交推送与新版号匹配的 build-vX.Y.Z 标签，或在 Actions 手动运行 Custom desktop release。工作流要求版本号递增，核对 Android 目录与相应的 Android 独立发布版或上一桌面正式版完全相同，校验并复用已签名的 APK，自动测试和构建 Windows，发布 capyswitch-vX.Y.Z。Android 目录发生变化时会停止，请用上述本机联合发布流程。不要使用纯数字标签，它会触发上游原有发布流程。
+
+## 仅 Android 更新
+
+在本机签名环境中运行 `./scripts/publish-android.ps1 -Publish`。使用独立的 android-vX.Y.Z 标签，保留 Windows 的 Latest 标记。桌面打包工作流会优先复用相应 Android 标签中的已签名安装包。首次安装及 0.1.0 升级请使用 [Android 0.2.0](https://github.com/xioahuihui-1024/CodexAuth/releases/tag/android-v0.2.0)，以后可用应用内更新。

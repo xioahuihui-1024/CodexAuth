@@ -32,6 +32,8 @@ class Main:Activity(){
  var screen=0
  var state="start"
  var active=false
+ var videoDialog:Dialog?=null
+ val updater by lazy { AppUpdates(this) }
  var current=""
  var pendingPhoto:String?=null
  var photoLabel:TextView?=null
@@ -85,13 +87,13 @@ class Main:Activity(){
    setContentView(root);relay=runCatching{vault.load()}.getOrNull()
    if(relay!=null)home() else welcome()
  }
- override fun onResume(){super.onResume();active=true}
- override fun onPause(){active=false;super.onPause()}
+ override fun onResume(){super.onResume();active=true;updater.resume()}
+ override fun onPause(){active=false;videoDialog?.dismiss();super.onPause()}
  override fun onDestroy(){screen++;main.removeCallbacksAndMessages(null);io.shutdownNow();super.onDestroy()}
  override fun onBackPressed(){when(state){"chat"->home();"scan","pair"->welcome();else->super.onBackPressed()}}
  fun welcome(){
    reset("welcome")
-   header("CapySwitch").add(button("关于"){about()})
+   header("CapySwitch").apply{add(button("检查更新"){updater.check(true)})}.add(button("关于"){about()})
    root.add(label("连接你的电脑",30,ink,true),gap=56)
    root.add(label("打开电脑上的 CapySwitch，在「设置 → 手机接力」生成二维码。已绑定浏览器时需先在电脑上撤销原授权。",16,muted))
    root.add(button("扫描配对二维码",true){
@@ -100,7 +102,7 @@ class Main:Activity(){
    root.add(label("只扫描自己电脑上的二维码。手机将能查看本机项目和历史，并在当前账号下提交任务。",13,muted),gap=10)
  }
  fun about(){
-   AlertDialog.Builder(this).setTitle("CapySwitch · 0.1").setMessage("独立 Android 客户端\n复用 OpenCodexLabs/open-codex-mobile 的图片和会话模块，二维码识别使用 ZXing。\n\n"+assets.open("LICENSE").bufferedReader().use{it.readText()}).setPositiveButton("关闭",null).show()
+   AlertDialog.Builder(this).setTitle("CapySwitch · ${updater.version}").setMessage("独立 Android 客户端\n复用 OpenCodexLabs/open-codex-mobile 的图片和会话模块，二维码识别使用 ZXing。\n\n"+assets.open("LICENSE").bufferedReader().use{it.readText()}).setNeutralButton("检查更新"){_,_->updater.check(true)}.setPositiveButton("关闭",null).show()
  }
  override fun onRequestPermissionsResult(code:Int,p:Array<out String>,g:IntArray){
    super.onRequestPermissionsResult(code,p,g)
@@ -144,6 +146,7 @@ class Main:Activity(){
  fun home(){
    reset("home");val client=relay?:return welcome()
    val row=header("CapySwitch")
+   row.add(button("更新"){updater.check(true)})
    row.add(button("设置"){settings()})
    val search=root.add(EditText(this).apply{hint="搜索项目或会话";setSingleLine();textSize=16f;round(Color.WHITE);setTextColor(ink);setPadding(dp(15),dp(12),dp(15),dp(12))},gap=14)
    val status=root.add(label("正在连接电脑…",13,muted))
