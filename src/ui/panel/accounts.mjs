@@ -1,6 +1,6 @@
 import { menuOpen } from "./menus.mjs";
 import { createAccountList, identityLabel, node, q, setText, t } from "../shared/ui.mjs";
-import { createQuotaPreview } from "../shared/meters.mjs";
+import { createGauge, refreshPlan, schedulePlan } from "./planning.mjs";
 import { els, state } from "./context.mjs";
 import { createAccountQuotaDetails } from "./details.mjs";
 
@@ -29,7 +29,7 @@ function createCard(id) {
   const switched = node("span");
   meta.append(identity, switched);
   main.append(line, meta);
-  const preview = createQuotaPreview();
+  const preview = createGauge(id, element, line);
   const actions = node("div", "account-actions");
   const toggle = actionButton("details", "account-expand-cue");
   const primary = actionButton("primary", "account-action primary");
@@ -55,7 +55,7 @@ function createCard(id) {
       : account.onlineQuotaStatus?.error ? quota ? t("更新失败 · 显示缓存") : t("更新失败")
         : q.quotaFreshnessLabel(quota, { compact: true, inline: true }));
     switched.title = account.reauthReason || q.quotaFailureDetail(account.onlineQuotaStatus) || q.quotaFreshnessLabel(quota);
-    preview.update(quota);
+    preview.update(account);
     setText(toggle, expanded ? t("收起") : t("详情"));
     toggle.setAttribute("aria-label", t("{0}：{1}详情", account.displayName, expanded ? t("收起") : t("查看")));
     toggle.setAttribute("aria-expanded", String(expanded));
@@ -93,6 +93,7 @@ export function patchAccount({ id, patch }) {
     return;
   }
   updateList.patch(id, patch);
+  schedulePlan();
 }
 
 export function renderAccounts(snapshot) {
@@ -109,6 +110,7 @@ export function renderAccounts(snapshot) {
 
   els.accountList.querySelector(".empty-state")?.remove();
   updateList(snapshot.accounts);
+  refreshPlan();
   if (state.expandedAccountId && !snapshot.accounts.some((account) => account.id === state.expandedAccountId)) {
     state.expandedAccountId = null;
   }

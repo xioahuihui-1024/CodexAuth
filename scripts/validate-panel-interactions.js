@@ -424,7 +424,7 @@ async function run() {
     assert.equal(await evaluate("panelFixture.calls.some(c => ['quota', 'gravity-auth-usage', 'refresh-stale'].includes(c[0]) || (c[0] === 'current-quota' && (c[1]?.online || c[1]?.force)))"), false, "platform changes must use cached or local data only");
   };
   const capture = async name => {
-    await evaluate("document.querySelector('#toast')?.classList.remove('show'); Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {})))");
+    await evaluate("document.querySelector('#toast')?.classList.remove('show'); document.getAnimations().filter(a => Number.isFinite(a.effect.getComputedTiming().endTime)).forEach(a => a.finish())");
     await fs.writeFile(path.join(output, `${name}.png`), await page.screenshot());
   };
   try {
@@ -485,6 +485,30 @@ async function run() {
     assert.equal(await evaluate("document.querySelector('[data-account-id=current] .account-action.primary') === null"), true);
     assert.match(await evaluate("document.querySelector('[data-account-id=unknown] .account-quota-preview').textContent"), /--/);
     assert.equal(await evaluate("document.querySelector('[data-account-id=reauth] .account-action.primary').textContent"), "重新登录");
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#accountList .plan-badge'), b => b.dataset.status)`),
+      ["ready", "ready", "blocked", "check"]);
+    assert.deepEqual(await evaluate(`(async () => {
+      const current = panelFixture.snapshot.accounts[0];
+      const original = current.quotaSnapshot;
+      const status = () => document.querySelector('.selected-account .plan-badge').dataset.status;
+      const values = [];
+      for (const delta of [
+        {session:{...original.session, usedPercent:80}},
+        {weekly:{...original.weekly, usedPercent:98}},
+        {checkedAt:new Date(Date.now()-960000).toISOString()},
+        {weekly:{...original.weekly, resetsAt:Date.now()/1000-1}},
+      ]) {
+        current.quotaSnapshot = {...original,...delta};
+        await panelFixture.notify({scope:'accounts'});
+        document.querySelector('.plan-levels button:last-child').click();
+        values.push(status());
+        document.querySelector('.plan-levels button:nth-child(2)').click();
+        values.push(status());
+      }
+      current.quotaSnapshot = original;
+      await panelFixture.notify({scope:'accounts'});
+      return values;
+    })()`), ["low","ready","blocked","blocked","check","check","check","check"]);
     for (const width of [860, 900, 1040]) {
       await page.setViewportSize({width: width, height: 720}); await settle();
       assert.equal(await evaluate("document.documentElement.scrollWidth > window.innerWidth"), false, `horizontal overflow at ${width}`);
