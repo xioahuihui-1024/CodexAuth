@@ -115,10 +115,10 @@ impl Core {
                 } else {
                     body
                 };
-                let (body, photo) = crate::mobile::uploads::split(id, &body);
+                let (body, photos) = crate::mobile::uploads::split_all(id, &body);
                 if !body.is_empty() || start != image_index {
                     items
-                        .push(json!({"id":item["id"],"me":item["type"]!="agentMessage","text":body,"images":(start..image_index).collect::<Vec<_>>(),"turn":turn_id,"photo":photo}))
+                        .push(json!({"id":item["id"],"me":item["type"]!="agentMessage","text":body,"images":(start..image_index).collect::<Vec<_>>(),"turn":turn_id,"photo":photos.first(),"photos":photos}))
                 }
             }
         }

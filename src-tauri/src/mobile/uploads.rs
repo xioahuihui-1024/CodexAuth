@@ -22,6 +22,52 @@ pub fn save(thread: &str, photo: &str) -> Result<PathBuf> {
     data::write(&path, &raw, true)?;
     Ok(path)
 }
+pub const MAX_PHOTOS: usize = 6;
+pub fn attach(thread: &str, prompt: &str, r: &V) -> Result<String> {
+    let photos: Vec<&str> = if let Some(values) = r.get("photos") {
+        let list = values.as_array().ok_or(BAD)?;
+        if r["photo"].is_string() || list.is_empty() || list.len() > MAX_PHOTOS {
+            return Err(BAD.into());
+        }
+        list.iter()
+            .map(|v| v.as_str().ok_or(BAD))
+            .collect::<std::result::Result<_, _>>()?
+    } else {
+        r["photo"].as_str().into_iter().collect()
+    };
+    if photos.iter().map(|s| s.len()).sum::<usize>() > 2_800_016 {
+        return Err(BAD.into());
+    }
+    let mut msg = prompt.to_owned();
+    let mut paths = Vec::new();
+    for photo in photos {
+        match save(thread, photo) {
+            Ok(path) => {
+                msg.push_str(MARK);
+                msg.push_str(&path.to_string_lossy());
+                paths.push(path);
+            }
+            Err(e) => {
+                for p in paths {
+                    let _ = fs::remove_file(p);
+                }
+                return Err(e);
+            }
+        }
+    }
+    Ok(msg)
+}
+pub fn split_all<'a>(thread: &str, mut body: &'a str) -> (&'a str, Vec<String>) {
+    let mut ids = Vec::new();
+    for _ in 0..MAX_PHOTOS {
+        let (left, photo) = split(thread, body);
+        let Some(id) = photo else { break };
+        ids.push(id);
+        body = left;
+    }
+    ids.reverse();
+    (body, ids)
+}
 pub fn split<'a>(thread: &str, body: &'a str) -> (&'a str, Option<String>) {
     if let Some((msg, path)) = body.rsplit_once(MARK) {
         let path = Path::new(path);
@@ -55,4 +101,22 @@ fn scoped_upload() {
     assert!(read(&tid, "../../other").is_err());
     assert!(folder("../").is_err());
     assert!(!jpeg(b"<html>"));
+}
+
+#[test]
+fn multi_photos_round_trip() {
+    let t = uuid::Uuid::new_v4().to_string();
+    let photo = B.encode([255, 216, 255, 1, 255, 217]);
+    assert!(attach(&t, "hi", &json!({"photos":vec![photo.clone();7]})).is_err());
+    assert!(attach(&t, "hi", &json!({"photos":[photo],"photo":photo})).is_err());
+    let text = attach(&t, "hi", &json!({"photos":[photo,photo]})).unwrap();
+    let (prompt, ids) = split_all(&t, &text);
+    assert_eq!(prompt, "hi");
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+    for id in ids {
+        assert!(read(&t, &id).is_ok());
+        fs::remove_file(folder(&t).unwrap().join(format!("{id}.jpg"))).unwrap();
+    }
+    fs::remove_dir(folder(&t).unwrap()).unwrap();
 }

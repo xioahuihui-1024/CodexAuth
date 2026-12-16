@@ -35,8 +35,7 @@ class Main:Activity(){
  var videoDialog:Dialog?=null
  val updater by lazy { AppUpdates(this) }
  var current=""
- var pendingPhoto:String?=null
- var photoLabel:TextView?=null
+ var onPhotos:((List<Uri>)->Unit)?=null
  var pickerScreen=0
  var export:JSONObject?=null
  var drafts=mutableMapOf<String,String>()
@@ -60,7 +59,7 @@ class Main:Activity(){
  fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
  fun reset(name:String){
    if(current.isNotEmpty())editor?.let{drafts[current]=it.text.toString()}
-   screen++;state=name;editor=null;pendingPhoto=null;photoLabel=null;current=""
+   screen++;state=name;editor=null;onPhotos=null;current=""
    root.removeAllViews()
  }
  fun header(title:String,back:(()->Unit)?=null):LinearLayout{
@@ -142,7 +141,16 @@ class Main:Activity(){
    AlertDialog.Builder(this).setTitle("连接设置").setMessage(relay?.origin+"\n\n移除本机记录后，仍需在电脑上撤销手机授权。").setPositiveButton("关闭",null)
     .setNeutralButton("关于"){_,_->about()}.setNegativeButton("移除记录"){_,_->vault.clear();relay=null;drafts.clear();welcome()}.show()
  }
- override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(resultCode==RESULT_OK)data?.data?.let{picked(it,requestCode)}}
+ override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+   super.onActivityResult(requestCode,resultCode,data)
+   if(resultCode!=RESULT_OK || screen!=pickerScreen || data==null)return
+   if(requestCode==41){
+     val clip=data.clipData
+     val picked=if(clip==null)listOfNotNull(data.data) else
+       (0 until clip.itemCount).mapNotNull{clip.getItemAt(it).uri}.distinct()
+     if(picked.isNotEmpty())onPhotos?.invoke(picked)
+   }else if(requestCode==42)data.data?.let{picked(it,requestCode)}
+ }
  fun home(){
    reset("home");val client=relay?:return welcome()
    val row=header("CapySwitch")

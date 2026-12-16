@@ -7,7 +7,7 @@ import android.net.Uri
 import android.view.*
 import android.widget.*
 import com.remodex.mobile.core.model.*
-import com.remodex.mobile.data.TurnAttachmentCodec
+
 import org.json.*
 import java.io.File
 
@@ -24,8 +24,11 @@ fun Main.chat(t:CodexThread){
  val older=feed.add(button("更早的对话"){}).apply{visibility=8}
  val messages=feed.add(box())
  val dock=root.add(box(),gap=6)
- val photo=dock.add(label("",13,green));photo.visibility=8;photoLabel=photo
- photo.setOnClickListener{pendingPhoto=null;it.visibility=8}
+ val tray=dock.add(HorizontalScrollView(this)).apply{visibility=View.GONE}
+ val strip=box(true);tray.addView(strip)
+ val photos=mutableListOf<PhotoDraft>()
+ var maxPhotos=1
+ var preparing=false
  val field=dock.add(EditText(this).apply{
     hint="继续这条会话…";maxLines=4;textSize=16f;setTextColor(ink);round(Color.WHITE);setText(drafts[id]?:"")
     setPadding(dp(12),dp(10),dp(12),dp(10))
@@ -34,7 +37,7 @@ fun Main.chat(t:CodexThread){
  val bar=dock.add(box(true),gap=6)
  val pick=bar.add(button("＋"){
    pickerScreen=token
-   startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},41)
+   startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);addCategory(Intent.CATEGORY_OPENABLE)},41)
  })
  var models=listOf<JSONObject>()
  var model="";var effort="";var actual="";var actualEffort=""
@@ -56,6 +59,40 @@ fun Main.chat(t:CodexThread){
    AlertDialog.Builder(this).setTitle("推理强度").setItems(opts.map{levels[it]?:"默认"}.toTypedArray()){_,i->effort=opts[i];update()}.show()
  }
  var epoch="";var next="";var busy=false;var reading=false;var first=true
+ fun preview(){
+   strip.removeAllViews()
+   tray.visibility=if(photos.isEmpty())View.GONE else View.VISIBLE
+   photos.forEachIndexed { index,photo->
+     val tile=FrameLayout(this)
+     tile.addView(ImageView(this).apply{
+       setImageBitmap(photo.thumb);scaleType=ImageView.ScaleType.CENTER_CROP
+       contentDescription="预览第 "+(index+1)+" 张图片"
+       setOnClickListener{showPhoto(photo,index)}
+     },FrameLayout.LayoutParams(dp(84),dp(84)))
+     tile.addView(label("×",20,Color.WHITE,true).apply{
+       setPadding(0,0,0,0);gravity=Gravity.CENTER;round(0xB3000000.toInt(),17)
+       contentDescription="移除第 "+(index+1)+" 张图片"
+       setOnClickListener{if(!busy&&!preparing){photos.removeAt(index);preview()}}
+     },FrameLayout.LayoutParams(dp(34),dp(34),Gravity.TOP or Gravity.END))
+     strip.addView(tile,LinearLayout.LayoutParams(dp(90),dp(92)))
+   }
+   strip.add(label(photos.size.toString()+" / "+maxPhotos,13,muted))
+ }
+ onPhotos={uris->
+   val available=maxPhotos-photos.size
+   if(available<=0)toast("最多可选 "+maxPhotos+" 张，请移除后再添加")
+   else if(!preparing && !busy){
+     if(uris.size>available)toast("本次只添加前 "+available+" 张")
+     preparing=true;pick.isEnabled=false;pick.text="…";send.isEnabled=false
+     fun finish(){preparing=false;pick.isEnabled=true;pick.text="＋";send.isEnabled=epoch.isNotEmpty()}
+     async({uris.take(available).mapNotNull{uri->runCatching{loadDraft(uri)}.getOrNull()}},
+       {finish();toast("读取图片失败")}){batch->
+       finish()
+       if(batch.size<minOf(available,uris.size))toast("部分图片过大或格式不支持")
+       photos.addAll(batch);preview();tray.post{tray.fullScroll(View.FOCUS_RIGHT)}
+     }
+   }
+ }
  val seen=mutableSetOf<String>()
  fun addMessage(m:JSONObject,pos:Int){
    val mine=m.optBoolean("me")
@@ -68,8 +105,8 @@ fun Main.chat(t:CodexThread){
    if(!mine)row.add(label("Codex",12,green,true))
    var body=m.optString("text")
    val files=m.optJSONArray("files").rows()
-   for(f in files)body=body.replace(f.optString("link"),"")
-   if(body.isNotBlank())row.add(label(body.trim()).apply{setTextIsSelectable(true)})
+   if(mine)row.add(label(body.trim()).apply{setTextIsSelectable(true)})
+   else renderBody(row,body,files)
    fun image(request:JSONObject){
      val view=row.add(ImageView(this).apply{adjustViewBounds=true;maxHeight=dp(340);contentDescription="图片"})
      val retry=row.add(label("加载图片…",13,muted))
@@ -94,16 +131,23 @@ fun Main.chat(t:CodexThread){
    }
    val images=m.optJSONArray("images")
    for(i in 0 until (images?.length()?:0))image(obj("op" to "images","turn" to m.getString("turn"),"index" to images!!.getInt(i)))
-   if(!m.isNull("photo"))image(obj("op" to "photo","photo" to m.getString("photo")))
+   val attached=m.optJSONArray("photos")
+   if(attached!=null && attached.length()>0){
+     for(i in 0 until minOf(6,attached.length()))image(obj("op" to "photo","photo" to attached.getString(i)))
+   }else if(!m.isNull("photo"))image(obj("op" to "photo","photo" to m.getString("photo")))
    for(f in files){
      val video=f.optString("type").startsWith("video/")
-     if(video)row.add(button("▶  "+f.getString("name"),true){watchVideo(client,id,f)},gap=8)
-     row.add(button(if(video)"另存视频" else "↓ "+f.getString("name")){
+     val line=row.add(box(true),gap=6)
+     if(video)line.add(button("▶  "+f.getString("name"),true){watchVideo(client,id,f)},1f).apply{
+       maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.MIDDLE
+     }
+     val save=button(if(video)"另存" else "↓  "+f.getString("name")){
        export=f.put("thread",id);pickerScreen=token
        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{
          type=f.getString("type");addCategory(Intent.CATEGORY_OPENABLE);putExtra(Intent.EXTRA_TITLE,f.getString("name"))
        },42)
-     })
+     }
+     line.add(save,if(video)0f else 1f)
    }
  }
  fun sync(history:Boolean=false){
@@ -128,7 +172,8 @@ fun Main.chat(t:CodexThread){
        actual=head.optString("model","");actualEffort=head.optString("thinking","")
        models=head.optJSONArray("models").rows();update()
        dock.visibility=if(head.optBoolean("archived"))8 else 0
-       send.isEnabled=!busy&&epoch.isNotEmpty()
+       maxPhotos=head.optInt("maxPhotos",1).coerceIn(1,6)
+       send.isEnabled=!busy&&!preparing&&epoch.isNotEmpty()
      }
      if(history||first)next=pages.last().optString("next")
      older.visibility=if(next.isBlank())8 else 0
@@ -147,13 +192,19 @@ fun Main.chat(t:CodexThread){
  send.isEnabled=false
  older.setOnClickListener{sync(true)}
  send.setOnClickListener{
-   val text=field.text.toString().trim().ifBlank{if(pendingPhoto!=null)"请查看这张图片" else ""}
-   if(text.isBlank()||busy)return@setOnClickListener
-   val r=obj("op" to "send","thread" to id,"epoch" to epoch,"text" to text,"photo" to pendingPhoto,"model" to model,"thinking" to effort)
-   fun enable(){busy=false;send.isEnabled=true;pick.isEnabled=true;field.isEnabled=true;photo.isEnabled=true}
-   busy=true;send.isEnabled=false;pick.isEnabled=false;field.isEnabled=false;photo.isEnabled=false
-   async({check(client.call(r).optBoolean("sent"))},{enable();toast("送达未确认，请先核对会话，未自动重发")}) {
-     enable();field.setText("");pendingPhoto=null;photo.visibility=8;toast("已提交到电脑");sync()
+   val text=field.text.toString().trim().ifBlank{if(photos.isNotEmpty())"请查看所附图片" else ""}
+   if(text.isBlank()||busy||preparing)return@setOnClickListener
+   if(photos.size>maxPhotos){toast("请先更新电脑端，或只选一张");return@setOnClickListener}
+   val r=obj("op" to "send","thread" to id,"epoch" to epoch,"text" to text,"model" to model,"thinking" to effort)
+   val batch=photos.toList()
+   fun enable(){busy=false;send.isEnabled=true;pick.isEnabled=true;field.isEnabled=true;send.text="发送"}
+   busy=true;send.isEnabled=false;pick.isEnabled=false;field.isEnabled=false;send.text="…"
+   async({
+     if(batch.size==1)r.put("photo",encode(batch.first().jpeg))
+     if(batch.size>1)r.put("photos",JSONArray(batch.map{encode(it.fit(2100000/batch.size))}))
+     check(client.call(r).optBoolean("sent"))
+   },{enable();toast("送达未确认，请先核对会话，未自动重发")}) {
+     enable();field.setText("");photos.clear();preview();toast("已提交到电脑");sync()
    }
  }
  fun tick(){if(screen==token){sync();main.postDelayed({tick()},1800)}}
@@ -162,14 +213,7 @@ fun Main.chat(t:CodexThread){
 
 fun Main.picked(uri:Uri,code:Int){
  if(pickerScreen!=screen)return
- if(code==41){
-   async({
-     val pic=requireNotNull(TurnAttachmentCodec.makeAttachment(this,uri))
-     val buf=android.util.Base64.decode(pic.payloadDataURL!!.substringAfter(','),0)
-     require(buf.size<=2100000)
-     encode(buf)
-   },{toast("图片过大或格式不支持")}){pendingPhoto=it;photoLabel?.text="已附图片 · 点击移除";photoLabel?.visibility=0}
- }else if(code==42){
+ if(code==42){
    val f=export?:return
    val client=relay?:return
    toast("正在下载")

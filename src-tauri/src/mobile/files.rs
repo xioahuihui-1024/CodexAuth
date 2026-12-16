@@ -181,7 +181,11 @@ fn only_linked_files_in_this_workspace() {
     assert_eq!(m.files.len(), 1);
     assert!(resolve(
         &root.canonicalize().unwrap(),
-        &root.join("clip.mp4").to_string_lossy()
+        root.canonicalize()
+            .unwrap()
+            .join("clip.mp4")
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
     )
     .is_some());
     let mut req = json!({"handle":items[0]["files"][0]["id"],"offset":CHUNK});

@@ -326,6 +326,7 @@ impl Core {
             if text(&r["page"]).is_empty() {
                 v["models"] = models::options(&self.store.home);
             }
+            v["maxPhotos"] = json!(uploads::MAX_PHOTOS);
             v["epoch"] = json!(epoch);
             v["archived"] = json!(archived);
             return Ok(v);
@@ -350,13 +351,9 @@ impl Core {
         device["sent"] = V::Object(sent);
         self.mobile_save(device)?;
         let mut request = r.clone();
-        if let Some(photo) = r["photo"].as_str() {
-            let path = uploads::save(id, photo)?;
-            request["text"] = json!(format!(
-                "{prompt}\n\n[手机图片] 请先用图片查看工具读取附件：{}",
-                path.display()
-            ));
-        }
+        request["text"] = json!(uploads::attach(id,prompt,r)?);
+        request.as_object_mut().ok_or(BAD)?.remove("photos");
+        request.as_object_mut().ok_or(BAD)?.remove("photo");
         self.mobile_send(id, &request, &account)
     }
 }
