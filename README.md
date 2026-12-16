@@ -2,7 +2,9 @@
 
 # CapySwitch
 
-[English](README.en.md) · [下载与发行说明](https://github.com/GboyCode/CodexAuth/releases) · [0.3.0 升级指南](docs/releases/0.3.0.md)
+[Windows + Android](https://github.com/xioahuihui-1024/CodexAuth/releases/latest) · [Release automation](docs/custom-build.md)
+
+[English](README.en.md) · [下载与发行说明](https://github.com/xioahuihui-1024/CodexAuth/releases) · [0.3.0 升级指南](docs/releases/0.3.0.md)
 
 **CodexAuth 全面升级为 CapySwitch。** 认准新的水豚图标，在 Windows 和 macOS 上管理 Codex 与 Antigravity 账号。主面板和浮窗都能切换平台、选择账号和查看额度。
 

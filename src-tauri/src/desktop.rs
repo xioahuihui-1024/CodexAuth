@@ -126,8 +126,8 @@ pub fn background(app: &AppHandle, op: &str, a: &V, home: &Path, root: &Path) ->
             let u = tauri::Url::parse(string(&a[0])?).map_err(|_| "链接无效。")?;
             let allowed = match u.host_str() {
                 Some("github.com") => {
-                    u.path() == "/GboyCode/CodexAuth"
-                        || u.path().starts_with("/GboyCode/CodexAuth/releases/")
+                    u.path() == "/xioahuihui-1024/CodexAuth"
+                        || u.path().starts_with("/xioahuihui-1024/CodexAuth/releases/")
                 }
                 Some("codexauth.toagi.cc") => u.path() == "/",
                 Some("ryanlin.me") => u.path() == "/assets/contact/wechat-qr.png",
@@ -474,7 +474,7 @@ async fn handle(w: &WebviewWindow, op: &str, a: V) -> Result<V> {
             let (kind, args) = if op == "app:open-link" {
                 let url = match string(&a[0])? {
                     "website" => "https://codexauth.toagi.cc",
-                    "github" => "https://github.com/GboyCode/CodexAuth",
+                    "github" => "https://github.com/xioahuihui-1024/CodexAuth",
                     "developer" => "https://ryanlin.me/assets/contact/wechat-qr.png",
                     "antigravity-cli" => "https://antigravity.google/docs/getting-started/?tab=cli",
                     _ => return Err("链接无效。".into()),

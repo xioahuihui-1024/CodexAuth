@@ -403,11 +403,12 @@ impl Core {
         });
     }
     fn present_update(&self, res: Result<V>, auto: bool) -> Result<V> {
-        let ok = res.is_ok();
         let data = res.unwrap_or_else(|_| json!({"ok":false}));
+        let ok = data["ok"] == true;
+        let upstream = data["upstreamNew"] == true;
         let newer = data["comparison"] == 1;
         if auto
-            && (!newer
+            && ((!newer && !upstream)
                 || !["main", "widget"]
                     .iter()
                     .any(|label| self.ui("visible", json!([label])).is_ok_and(|v| v == true)))
@@ -417,11 +418,18 @@ impl Core {
         let msg = if newer {
             format!(
                 "{} v{}",
-                self.tr("发现新版本", "New version"),
+                self.tr("发现定制版更新", "Custom update"),
                 text(&data["latestVersion"])
             )
+        } else if upstream {
+            self.tr(
+                "原作者已发布新版，等待合并",
+                "Upstream update awaiting merge",
+            )
+            .into()
         } else if ok {
-            self.tr("已是最新版本", "Up to date").into()
+            self.tr("定制版已是最新版本", "Custom build is up to date")
+                .into()
         } else {
             self.tr("暂时无法检查更新", "Update check failed").into()
         };
@@ -434,7 +442,18 @@ impl Core {
         } else {
             json!([self.tr("知道了", "OK")])
         };
-        let response=self.dialog("message",json!([{"title":"CapySwitch","language":self.store.setting("language"),"message":msg,"detail":format!("v{}",crate::state::VERSION),"buttons":buttons,"cancelId":if newer{2}else{0},"defaultId":if auto{2}else{0},"primaryId":0}]))?;
+        let mut detail = format!("xioahuihui-1024/CodexAuth · v{}", crate::state::VERSION);
+        if upstream || !auto {
+            detail.push_str(&format!(
+                "\n{} {}",
+                self.tr("原作者版本（仅供跟踪）", "Upstream (tracking only)"),
+                data["upstreamVersion"].as_str().unwrap_or("—")
+            ));
+        }
+        if upstream && !ok {
+            detail.push_str(self.tr("\n定制版检查失败", "\nCustom update check failed"));
+        }
+        let response=self.dialog("message",json!([{"title":"CapySwitch","language":self.store.setting("language"),"message":msg,"detail":detail,"buttons":buttons,"cancelId":if newer{2}else{0},"defaultId":if auto{2}else{0},"primaryId":0}]))?;
         if newer && matches!(response["response"].as_u64(), Some(0 | 1)) {
             self.dialog(
                 "open",

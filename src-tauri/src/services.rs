@@ -18,11 +18,13 @@ pub const QUOTA: &str = "https://chatgpt.com/backend-api/wham/usage";
 pub const RESET: &str = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
 pub const SUB: &str = "https://chatgpt.com/backend-api/subscriptions?account_id=";
 pub const TOKEN: &str = "https://auth.openai.com/oauth/token";
-pub const RELEASES: &str = "https://api.github.com/repos/GboyCode/CodexAuth/releases";
+pub const UPSTREAM: &str = "https://api.github.com/repos/GboyCode/CodexAuth/releases?per_page=20";
+pub const RELEASES: &str = "https://api.github.com/repos/xioahuihui-1024/CodexAuth/releases";
 fn valid(url: &str, method: &str) -> bool {
     match method {
         "GET" => {
             url == QUOTA
+                || url == UPSTREAM
                 || url == RESET
                 || url.strip_prefix(SUB).is_some_and(|s| {
                     !s.is_empty()
