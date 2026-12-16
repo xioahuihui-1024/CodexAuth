@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   release-config:
+    if: github.repository == 'GboyCode/CodexAuth'
     name: Verify release tag on main
     runs-on: ubuntu-latest
     steps:

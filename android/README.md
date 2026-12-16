@@ -1,4 +1,6 @@
-# CapySwitch Pocket 0.2 · Android 试用版
+# CapySwitch Pocket · Android
+
+[下载与 Windows 同版本的 APK](https://github.com/xioahuihui-1024/CodexAuth/releases/latest)。从 0.3.3 开始，两个平台共用版本号和发布页。
 
 独立的 Kotlin 原生客户端。Android 8.0 或更新系统，使用当前 Windows CapySwitch 的 HTTPS 中继。电脑需开机、联网并运行 CapySwitch 和 Codex。未内嵌浏览器，不读取 Codex 登录凭据。
 

@@ -11,6 +11,7 @@ foreach ($number in @($version,$mobile)) {
     if ($number -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid version' }
 }
 if ((Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version -ne $version) { throw 'Version mismatch' }
+python -X utf8 scripts/check-release.py
 $commit = git rev-parse HEAD
 if (git status --porcelain) { throw 'Use a clean checkout' }
 if ($Publish) {
@@ -21,6 +22,14 @@ $tools = (Resolve-Path $env:CAPY_ANDROID_TOOLS).Path
 if ($tools.StartsWith("$pwd\", [StringComparison]::OrdinalIgnoreCase) -or $tools -eq $pwd.Path) {
     throw 'Keep Android tools and signing files outside the checkout'
 }
+if ($Publish) {
+    $last = gh api "repos/$repo/releases/latest" --jq .tag_name
+    if ($last -notmatch '^capyswitch-v(\d+\.\d+\.\d+)$' -or [version]$version -le [version]$Matches[1]) { throw 'Increase the release version' }
+    $previous = gh api "repos/$repo/contents/android/AndroidManifest.xml?ref=$last" -H 'Accept: application/vnd.github.raw+json'
+    $oldCode = [int]([xml]($previous -join [Environment]::NewLine)).manifest.versionCode
+    $newCode = [int]([xml](Get-Content android/AndroidManifest.xml -Raw)).manifest.versionCode
+    if ($newCode -le $oldCode) { throw 'Increase Android versionCode' }
+}
 npm.cmd run test:tauri
 npm.cmd run test:ui
 node scripts/test-mobile.mjs
@@ -28,17 +37,28 @@ $env:CARGO_ENCODED_RUSTFLAGS = @("--remap-path-prefix=$env:USERPROFILE=/build","
 npm.cmd run build:tauri -- --bundles nsis -- --locked
 $root = $PWD
 try { & ./android/build.ps1 } finally { Set-Location $root }
+$binary = Get-Item src-tauri/target/release/CapySwitch.exe
+if ($binary.VersionInfo.ProductVersion -ne $version) { throw 'Incorrect Windows binary' }
+$bt = Join-Path $tools 'build-tools/35.0.0'
+$cert = & "$bt/apksigner.bat" verify --print-certs "$tools/build/CapySwitch.apk"
+if (-not ($cert -match 'certificate SHA-256 digest: c945486f820e35dfce4d172fc655e5beda60461ddc79ee618ccf782ad3f1f6d5')) { throw 'Signing certificate mismatch' }
+$manifest = & "$bt/aapt.exe" dump badging "$tools/build/CapySwitch.apk"
+if (!$manifest[0].Contains("versionName='$version'")) { throw 'Incorrect mobile binary' }
 $dir = New-Item -ItemType Directory -Force -Path "release/custom-$version"
 $exe = "CapySwitch-Setup-$version.exe"
 $apk = "CapySwitch-Android-$mobile.apk"
 Copy-Item -LiteralPath "src-tauri/target/release/bundle/nsis/CapySwitch_${version}_x64-setup.exe" -Destination "$dir/$exe"
 Copy-Item -LiteralPath "$tools/build/CapySwitch.apk" -Destination "$dir/$apk"
 if ((git rev-parse HEAD) -ne $commit -or (git status --porcelain)) { throw 'Checkout changed' }
+python -X utf8 scripts/check-release.py --local
 Push-Location $dir
 try {
     @($exe,$apk) | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash.ToLowerInvariant() + '  ' + $_ } |
         Set-Content -Encoding ascii SHA256SUMS.txt
     if ($Publish) {
-        gh release create "capyswitch-v$version" $exe $apk SHA256SUMS.txt --repo $repo --target $commit --latest --title "CapySwitch $version · Windows + Android $mobile" --notes-file ../../docs/custom-release.md
+        gh release create "capyswitch-v$version" $exe $apk SHA256SUMS.txt --repo $repo --target $commit --draft --title "CapySwitch $version · Windows + Android" --notes-file ../../docs/custom-release.md
+        $id = gh api "repos/$repo/releases?per_page=100" | ConvertFrom-Json | ForEach-Object { $_ } | Where-Object { $_.draft -and $_.tag_name -eq "capyswitch-v$version" } | Select-Object -ExpandProperty id
+        if (!$id) { throw 'Draft not found' }
+        gh workflow run custom.yml --repo $repo --ref main -f "draft=$id"
     }
 } finally { Pop-Location }
