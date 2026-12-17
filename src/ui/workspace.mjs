@@ -9,12 +9,10 @@ const strings = {
   detail:l("为自己的账号创建环境，在网页上完成首次登录。下次直接点击环境名称，继续使用仍然有效的登录状态。","Create a profile for your own account and sign in on the website. Select it again to reuse a valid session."),
   tip:l("登录后点击「添加到 CapySwitch」，在右侧官方页面确认授权。","Select Add to CapySwitch after signing in and confirm on the official page."),
   authorize:l("添加到 CapySwitch","Add to CapySwitch"),verify:l("官方浏览器授权","Browser authorization"),
-  stop:l("取消授权","Cancel authorization"),batch:l("批量创建环境","Create profiles"),
-  auto:l("自动登录并配置","Sign in and configure"),
+  stop:l("取消授权","Cancel authorization"),batch:l("批量导入账号","Import accounts"),
   recipeDetail:l("粘贴账号，每行一个：email----password----totp_secret。密码和 TOTP 密钥只保留在本次内存中；完成后通过官网授权加密导入。","Paste accounts, one per line: email----password----totp_secret. Passwords and TOTP secrets stay in memory for this run only. Each account is imported through official authorization."),
-  recipeNote:l("依次完成：密码 + TOTP 登录 → 开启设备代码登录 → 检查年龄与邮箱更换资格 → 官方授权导入。年龄验证若可用，需要本人完成；出现人机验证时请直接在右侧页面完成，脚本不会绕过。推理级别与 Persistent 模式是 Codex 桌面端全局设置，只需设置一次。","Runs: password + TOTP sign-in → enable device code sign-in → check age and email-change eligibility → official authorization import. Age verification, when offered, must be completed by you. Complete any human verification directly on the right; the recipe does not bypass it. Reasoning levels and Persistent mode are global Codex desktop settings, applied once."),
+  recipeNote:l("每个账号会自动分配并保留一个专属浏览器环境（按邮箱命名），可在左侧重新打开，也可删除环境及网页数据。依次完成：密码 + TOTP 登录 → 开启设备代码登录 → 检查年龄与邮箱更换资格 → 官方授权导入。年龄验证若可用，需要本人完成；出现人机验证时请直接在右侧页面完成，脚本不会绕过。推理级别与 Persistent 模式是 Codex 桌面端全局设置，只需设置一次。","Each account gets its own saved browser profile, named by email. Reopen it from the left, or delete the profile together with its browsing data. Runs: password + TOTP sign-in → enable device code sign-in → check age and email-change eligibility → official authorization import. Age verification, when offered, must be completed by you. Complete any human verification directly on the right; the recipe does not bypass it. Reasoning levels and Persistent mode are global Codex desktop settings, applied once."),
   recipeRun:l("开始执行","Start"), recipeReport:l("执行结果","Results"), recipeDone:l("完成","Done"), recipeStop:l("停止自动任务","Stop automation"),
-  format:l("每行一个环境名或邮箱，可在末尾加 ----。请勿粘贴密码或密钥。已有环境和归档环境都会参与去重。","One label or email per line. A trailing ---- is optional. Never paste passwords or keys. Includes archived profiles in duplicate checks."),
   limit:l("最多保留两个网页。较早的页面会关闭，请先保存草稿。","Only two pages stay open. Save drafts before switching."),
   back:l("后退","Back"), forward:l("前进","Forward"), reload:l("刷新","Reload"), home:l("主页","Home"),
 };
@@ -94,6 +92,52 @@ function archive(profile,value){
   by("notice").textContent="";
   renderList();
 }
+function deleteProfileControl(profile){
+  const original=l("删除环境及网页数据","Delete profile and browsing data");
+  let armed=false, timer=0;
+  const deleteButton=button(original,"danger",async()=>{
+    if(busy||recipeBusy||authorizing)return;
+    if(active.live.includes(profile.id)){
+      by("notice").textContent=l("请先点击全部休眠，再删除。","Sleep all before deleting.");
+      return;
+    }
+    if(!armed){
+      armed=true;
+      deleteButton.textContent=l("再点一次确认删除","Click again to delete");
+      deleteButton.classList.add("armed");
+      timer=setTimeout(()=>{armed=false;deleteButton.textContent=original;deleteButton.classList.remove("armed");},5000);
+      return;
+    }
+    clearTimeout(timer);
+    armed=false;
+    deleteButton.disabled=true;
+    try{await invoke("delete",profile.id);}
+    catch(error){
+      deleteButton.disabled=false;
+      deleteButton.textContent=original;
+      deleteButton.classList.remove("armed");
+      by("notice").textContent=typeof error==="string"?error:(error&&error.message)||l("无法删除环境，请稍后重试。","Could not delete the profile. Try again later.");
+      return;
+    }
+    if(!save(profiles.filter(p=>p.id!==profile.id))){
+      by("notice").textContent=l("网页数据已删除，但无法更新环境列表。","Browsing data was deleted, but the profile list could not be updated.");
+      return;
+    }
+    if(recent===profile.id){
+      recent=null;
+      try{localStorage.removeItem("capy.browser.last");}catch{}
+    }
+    by("editor").hidden=true;
+    by("notice").textContent=l("已删除环境及网页数据。","Profile and browsing data deleted.");
+    if(active.id===profile.id){
+      active={live:[]};
+      renderState(active);
+    }
+    renderList();
+  });
+  deleteButton.id="delete";
+  return deleteButton;
+}
 function editor(profile) {
   editing=profile;
   by("notice").textContent="";
@@ -103,10 +147,12 @@ function editor(profile) {
   by("alias").focus();
   by("save").textContent=profile?l("保存","Save"):l("创建并打开","Open");
   by("archive")?.remove();
+  by("delete")?.remove();
   if(profile) {
     const a=button(l("归档并保留网页数据","Archive and keep data"),"",()=>archive(profile,true));
     a.id="archive";
     by("editor").append(a);
+    by("editor").append(deleteProfileControl(profile));
   }
 }
 by("alias").onpaste=e=>{
@@ -140,7 +186,7 @@ function renderState(data){
   active=data;
   if(changed) renderList();
   by("live").textContent=l("已打开 ","Open ")+data.live.length+" / 2";
-  by("welcome").hidden=!!data.id || !by("batchPage").hidden;
+  by("welcome").hidden=!!data.id;
   by("authorize").disabled=!!data.loading || !data.id || !["chatgpt.com","auth.openai.com"].includes(data.host) || !!authorizing;
   by("authorize").hidden=!!authorizing;
   by("batch").disabled=!!authorizing;
@@ -158,7 +204,7 @@ const invoke=(...args)=>window.__TAURI_INTERNALS__.invoke("bridge",{op:"workspac
 function lockAuth(value){
   authorizing=value;
   by("verification").hidden=!value;
-  for(const id of ["list","add","editor","archives","find","batch","auto"]) by(id).inert=value;
+  for(const id of ["list","add","editor","archives","find","batch"]) by(id).inert=value;
   renderState(active);
 }
 async function stopAuth(message){
@@ -216,7 +262,6 @@ async function command(op,...args) {
   if(op==="open") by("notice").textContent=l("正在打开环境…","Opening profile…");
   try {
     const data=await invoke(op,...args);
-    if(op==="open" && !by("batchPage").hidden) closeBatch();
     if(op==="open") {
       by("notice").textContent="";
       recent=data.id;
@@ -256,95 +301,11 @@ for(const b of document.querySelectorAll("[data-action]")){
   b.title=strings[b.id]; b.setAttribute("aria-label",strings[b.id]);
   b.onclick=()=>command(b.id);
 }
-by("add").onclick=()=>{closeBatch();editor();};
+by("add").onclick=()=>editor();
 by("cancel").onclick=()=>{by("editor").hidden=true;by("notice").textContent="";};
 by("find").oninput=renderList;
 by("archives").onclick=()=>{archived=!archived; by("find").value=""; by("editor").hidden=true; renderList();};
-let names=[];
-function closeBatch(){
-  if (by("batchPage").hidden) return;
-  for(const id of ["list","archives","find","add","batch","auto","authorize","address","pause","home","back","forward","reload"]) by(id).inert=false;
-  if(active.id) invoke("uncover").catch(()=>{by("notice").textContent=l("请重新打开环境。","Reopen this profile.");});
-  by("input").value="";
-  names=[];
-  by("preview").replaceChildren();
-  by("batchPage").hidden=true;
-  by("welcome").hidden=!!active.id;
-}
-function profileLabel(row){
-  const name=row.trim().replace(/(?:----\s*)+$/,"").trim();
-  if(!name || name.length>96 || /----|[|\t]|https?:\/\/|售后|质保|卡密|验证码|密钥|密码|退款|换绑|商品说明|禁止取消|2FA|[！。；：]/i.test(name)) return "";
-  if(name.includes("@")) return /^[^\s@]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(name)?name:"";
-  return name.length<=28 && /^[\p{L}\p{N}_ .+-]+$/u.test(name) ? name : "";
-}
-function preview(){
-  const seen=new Set(profiles.map(p=>p.name.toLowerCase()));
-  names=[];
-  let skipped=0,duplicate=0;
-  for(const row of by("input").value.split(/\r?\n/)){
-    if(!row.trim()) continue;
-    const name=profileLabel(row);
-    if(!name){skipped++;continue;}
-    if(seen.has(name.toLowerCase())){duplicate++;continue;}
-    seen.add(name.toLowerCase());
-    names.push(name);
-  }
-  by("summary").textContent=l("可创建 ","Ready ")+names.length+l("　重复 "," · Duplicates ")+duplicate+l("　格式不符 "," · Invalid ")+skipped;
-  by("preview").replaceChildren(...names.map(name=>{
-    const tag=document.createElement("span");tag.textContent=name;return tag;
-  }));
-  by("create").disabled=!names.length;
-  by("create").textContent=l("创建 ","Create ")+names.length+l(" 个环境"," profiles");
-}
-by("batch").onclick=async()=>{
-  if(busy || authorizing) return;
-  if(active.id){
-    try { await invoke("cover"); }
-    catch {by("notice").textContent=l("请稍后重试。","Try again later.");return;}
-  }
-  for(const id of ["list","archives","find","add","batch","auto","authorize","address","pause","home","back","forward","reload"]) by(id).inert=true;
-  by("notice").textContent="";
-  by("editor").hidden=true;
-  by("batchPage").hidden=false;
-  by("welcome").hidden=true;
-  preview();
-  by("input").focus();
-};
-by("input").oninput=preview;
-by("input").ondrop=e=>e.preventDefault();
-by("input").onpaste=e=>{
-  e.preventDefault();
-  const raw=e.clipboardData.getData("text/plain");
-  if(raw.length>32768){
-    by("summary").textContent=l("内容过长，请分批粘贴。","Too many rows. Paste in smaller batches.");
-    return;
-  }
-  const lines=raw.split(/\r?\n/);
-  const safe=lines.map(line=>!line.trim()?"":profileLabel(line)||"----");
-  const field=by("input");
-  const text=safe.join("\n");
-  if(field.value.length+text.length-(field.selectionEnd-field.selectionStart)>field.maxLength){
-    by("summary").textContent=l("内容过长，请分批粘贴。","Too many rows. Paste in smaller batches.");
-    return;
-  }
-  field.setRangeText(text,field.selectionStart,field.selectionEnd,"end");
-  preview();
-};
-by("dismiss").onclick=closeBatch;
-by("create").onclick=()=>{
-  preview();
-  if(!names.length) return;
-  const rows=names.map(name=>({id:crypto.randomUUID(),name}));
-  if(!save([...rows,...profiles])) return;
-  closeBatch();
-  archived=false;
-  by("find").value="";
-  renderList();
-  by("list").scrollTop=0;
-  by("notice").textContent=l("已创建 ","Created ")+rows.length+l(" 个环境，点击名称打开。"," profiles. Select one to open.");
-};
-
-const recipeLockIds=["list","archives","find","add","batch","auto","authorize","address","pause","home","back","forward","reload"];
+const recipeLockIds=["list","archives","find","add","batch","authorize","address","pause","home","back","forward","reload"];
 function setRecipeModalLock(locked){
   for(const id of recipeLockIds) by(id).inert=locked;
   by("editor").inert=locked;
@@ -355,6 +316,29 @@ function recipeError(error){
 function recipeLineCount(raw){
   return raw.split(/\r?\n/).filter(line=>line.trim()).length;
 }
+function recipeProfilePlan(raw){
+  const previous=profiles;
+  const byEmail=new Map();
+  for(const profile of profiles){
+    const key=profile.name.trim().toLowerCase();
+    if(!byEmail.has(key)) byEmail.set(key,profile);
+  }
+  const added=[], touched=new Set(), mapping=[];
+  for(const line of raw.split(/\r?\n/)){
+    if(!line.trim()) continue;
+    const email=line.split("----")[0].trim().toLowerCase();
+    let profile=byEmail.get(email);
+    if(!profile){
+      profile={id:crypto.randomUUID(),name:email};
+      byEmail.set(email,profile);
+      added.push(profile);
+    }
+    touched.add(email);
+    mapping.push({email,id:profile.id});
+  }
+  const next=[...added,...profiles.map(profile=>touched.has(profile.name.trim().toLowerCase())?{...profile,archived:false}:profile)];
+  return {previous,next,mapping};
+}
 function updateRecipeInputHint(){
   const count=recipeLineCount(by("recipeInput").value);
   by("recipeHint").textContent=count?l(`已输入 ${count} 行；开始时会检查格式。`,`${count} line(s) entered; the format is checked when you start.`):"";
@@ -362,7 +346,6 @@ function updateRecipeInputHint(){
 by("recipeInput").oninput=updateRecipeInputHint;
 async function openRecipeSetup(){
   if(busy||recipeBusy||recipeStarting||authorizing)return;
-  if(!by("batchPage").hidden) closeBatch();
   if(active.id){
     try{await invoke("cover");}
     catch{by("notice").textContent=l("请稍后重试。","Try again later.");return;}
@@ -391,7 +374,7 @@ function closeRecipeSetup(){
   if(active.id) invoke("uncover").catch(()=>{});
   by("welcome").hidden=!!active.id;
 }
-by("auto").onclick=openRecipeSetup;
+by("batch").onclick=openRecipeSetup;
 by("recipeDismiss").onclick=closeRecipeSetup;
 by("recipeRun").onclick=async()=>{
   if(recipeStarting||recipeBusy||busy)return;
@@ -403,27 +386,41 @@ by("recipeRun").onclick=async()=>{
   recipeStarting=true;
   by("recipeRun").disabled=true;
   by("recipeHint").textContent=l("正在校验并准备自动任务…","Checking and preparing the automation…");
-  try{
-    const state=await invoke("recipe-start",raw);
+  const plan=recipeProfilePlan(raw);
+  if(!save(plan.next)){
     recipeStarting=false;
-    recipeBusy=true;
-    recipeState=state;
-    by("recipeInput").value="";
-    by("recipePage").hidden=true;
-    by("recipeReport").hidden=true;
-    by("recipeSetup").hidden=false;
-    by("recipeStatus").hidden=false;
-    by("recipeStop").disabled=false;
-    by("recipeSummary").textContent="";
-    by("recipeProgress").textContent="";
-    document.body.classList.add("recipe-running");
-    renderRecipeState(state);
-    scheduleRecipePoll(100);
+    by("recipeRun").disabled=false;
+    by("recipeHint").textContent=l("无法保存浏览器环境列表，请检查本机存储。","Could not save the browser profile list.");
+    return;
+  }
+  let state;
+  try{
+    state=await invoke("recipe-start",raw,plan.mapping);
   }catch(error){
+    save(plan.previous);
     recipeStarting=false;
     by("recipeRun").disabled=false;
     by("recipeHint").textContent=recipeError(error);
+    return;
   }
+  recipeStarting=false;
+  recipeBusy=true;
+  recipeState=state;
+  by("recipeInput").value="";
+  by("find").value="";
+  archived=false;
+  renderList();
+  by("notice").textContent="";
+  by("recipePage").hidden=true;
+  by("recipeReport").hidden=true;
+  by("recipeSetup").hidden=false;
+  by("recipeStatus").hidden=false;
+  by("recipeStop").disabled=false;
+  by("recipeSummary").textContent="";
+  by("recipeProgress").textContent="";
+  document.body.classList.add("recipe-running");
+  renderRecipeState(state);
+  scheduleRecipePoll(100);
 };
 function renderRecipeState(state){
   const cur=state.current||{};

@@ -34,6 +34,8 @@ nav { min-height:0; flex:1; overflow:auto; scrollbar-width:thin; scrollbar-color
 #editor { display:grid; gap:8px; padding-top:10px; border-top:1px solid #ffffff21 }
 .row button { flex:1; font-size:13px }
 #archive { font-size:12px; color:#e5c095 }
+#delete { font-size:12px; color:#ffb4a8; background:#ffffff0c }
+#delete.armed { color:#fff0ec; background:#6b2b33 }
 #notice { color:#ffd49d; font-size:12px; overflow-wrap:anywhere }
 #notice:empty { display:none }
 footer { border-top:1px solid #ffffff1a; padding:12px 4px 0; display:grid; gap:4px }
@@ -63,8 +65,8 @@ p,.hint { font-size:14px; line-height:1.85; color:#53677b; margin:0 auto 24px }
 
 #authorize { width:auto; padding:8px 12px; font-size:13px; white-space:nowrap }
 #authorize:enabled:hover { background:#065950 }
-#batch,#auto { color:#a8f1e2; border:1px solid #426167; padding:6px }
-#batch:hover,#auto:hover { background:#284552 }
+#batch { color:#a8f1e2; border:1px solid #426167; padding:6px }
+#batch:hover { background:#284552 }
 #verification,#recipeStatus { background:#203b46; border:1px solid #40706d; padding:12px; border-radius:13px; display:grid; gap:7px; font-size:12px }
 #verification b { color:#98f4dd; font-size:14px }
 #stop { background:#ffffff17 }
@@ -73,17 +75,10 @@ p,.hint { font-size:14px; line-height:1.85; color:#53677b; margin:0 auto 24px }
 #recipeProgress { white-space:pre-line; line-height:1.55 }
 #recipeSummary { color:#b7cbdb; font-size:11px }
 #recipeStop { background:#ffffff17 }
-#batchPage { display:flex; flex-direction:column; gap:15px; padding:clamp(20px,4vw,60px); min-height:0; overflow:auto; background:#f6f8fb }
-#batchPage p,#batchPage h1 { margin:0 }
-#input { border:1px solid #ccd8e2; border-radius:14px; padding:16px; min-height:110px; resize:vertical; font:14px/1.7 Consolas,monospace }
-#preview { display:flex; gap:8px; flex-wrap:wrap; max-height:240px; overflow:auto; flex-shrink:0 }
-#preview span { color:#166657; background:#ddf4ef; border-radius:7px; padding:6px 12px; overflow-wrap:anywhere }
-#batchPage .row { margin-top:auto; justify-content:flex-end }
-#batchPage .row button { flex:none; font-size:14px; min-width:100px }
 body:has(#verification:not([hidden])) aside { gap:6px; overflow:auto }
 body:has(#verification:not([hidden])) :is(#find,#archives,#batch,footer) { display:none }
 body:has(#recipeStatus:not([hidden])) aside { gap:6px; overflow:auto }
-body:has(#recipeStatus:not([hidden])) :is(#find,#archives,#batch,#auto,#add,footer,.label,#list) { display:none }
+body:has(#recipeStatus:not([hidden])) :is(#find,#archives,#batch,#add,footer,.label,#list) { display:none }
 body:has(#recipeStatus:not([hidden])) .bar { visibility:hidden }
 #url { flex:1; border:0; background:transparent; padding:0; min-width:0; line-height:24px }
 #url::placeholder { color:#526275 }

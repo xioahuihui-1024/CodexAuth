@@ -4,7 +4,7 @@ use crate::{Fail, Result};
 use serde_json::{json, Value as V};
 use std::{
     cell::{Cell, RefCell},
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     path::Path,
     rc::Rc,
     sync::Mutex,
@@ -35,8 +35,9 @@ struct RecipeRun {
     total: usize,
     results: Vec<V>,
     current: Option<crate::workspace_recipe::Account>,
+    profile_ids: VecDeque<String>,
+    current_profile_id: Option<String>,
     tab_id: Option<String>,
-    tab_dir: Option<std::path::PathBuf>,
     phase: RecipePhase,
     outcome: &'static str,
     message: String,
@@ -127,11 +128,11 @@ pub fn close() {
             tabs.clear()
         }
     });
-    if let Some(run) = recipe_lock().take() {
-        if let Some(dir) = run.tab_dir {
-            let _ = std::fs::remove_dir_all(dir);
-        }
-    }
+    let _ = recipe_lock().take();
+}
+
+fn valid_profile_id(id: &str) -> bool {
+    uuid::Uuid::parse_str(id).is_ok_and(|u| u.get_version_num() == 4 && u.to_string() == id)
 }
 
 pub fn valid(a: &V) -> bool {
@@ -145,17 +146,25 @@ pub fn valid(a: &V) -> bool {
                     .as_str()
                     .is_some_and(|url| url.len() <= 8192 && site(url).is_some())
         }
-        Some("open" | "authorize" | "cancel-auth" | "auth-status") => {
-            args.len() == 2
-                && a[1].as_str().is_some_and(|id| {
-                    uuid::Uuid::parse_str(id)
-                        .is_ok_and(|u| u.get_version_num() == 4 && u.to_string() == id)
-                })
+        Some("open" | "delete" | "authorize" | "cancel-auth" | "auth-status") => {
+            args.len() == 2 && a[1].as_str().is_some_and(valid_profile_id)
         }
         Some("recipe-start") => {
-            args.len() == 2
+            args.len() == 3
                 && a[1].as_str().is_some_and(|input| {
                     !input.is_empty() && input.len() <= crate::workspace_recipe::MAX_INPUT
+                })
+                && a[2].as_array().is_some_and(|rows| {
+                    rows.len() <= crate::workspace_recipe::MAX_ACCOUNTS
+                        && rows.iter().all(|row| {
+                            row.as_object().is_some_and(|fields| {
+                                fields.len() == 2
+                                    && row["email"].as_str().is_some_and(|email| {
+                                        !email.is_empty() && email.len() <= 254
+                                    })
+                                    && row["id"].as_str().is_some_and(valid_profile_id)
+                            })
+                        })
                 })
         }
         Some("recipe-status" | "recipe-stop") => args.len() == 1,
@@ -321,6 +330,18 @@ fn browser_base(w: &WebviewWindow) -> Result<std::path::PathBuf> {
     Ok(root.join("BrowserWorkspaces"))
 }
 
+fn remove_profile_data(w: &WebviewWindow, id: &str) -> Result<()> {
+    let dir = browser_base(w)?.join(id);
+    for _ in 0..10 {
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => std::thread::sleep(Duration::from_millis(60)),
+        }
+    }
+    Err("无法删除环境数据，请稍后重试。".into())
+}
+
 fn create(w: &WebviewWindow, id: &str) -> Result<Tab> {
     let shell = w.state::<crate::desktop::Shell>();
     let base = browser_base(w)?;
@@ -388,6 +409,16 @@ fn run(w: &WebviewWindow, a: V, tabs: &mut Vec<Tab>) -> Result<V> {
         && !matches!(op, "status" | "resize" | "reload")
     {
         return Err("请先完成或取消授权。".into());
+    }
+    if op == "delete" {
+        let id = a[1].as_str().unwrap();
+        if tabs.iter().any(|tab| tab.id == id) {
+            return Err("请先点击全部休眠，再删除。".into());
+        }
+        remove_profile_data(w, id)?;
+        return Ok(
+            json!({"deleted":true,"live":tabs.iter().map(|tab| &tab.id).collect::<Vec<_>>()}),
+        );
     }
     if op == "open" {
         let id = a[1].as_str().unwrap();
@@ -497,7 +528,7 @@ fn authorization_command(
 
 pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
     match a[0].as_str() {
-        Some("recipe-start") => return recipe_start(w, a[1].as_str().unwrap()).await,
+        Some("recipe-start") => return recipe_start(w, a[1].as_str().unwrap(), &a[2]).await,
         Some("recipe-status") => return recipe_status(w).await,
         Some("recipe-stop") => return recipe_stop(),
         _ => {}
@@ -612,7 +643,7 @@ fn recipe_reset_account(run: &mut RecipeRun) {
 
 fn recipe_after_account(run: &mut RecipeRun, now: Instant) {
     run.tab_id = None;
-    run.tab_dir = None;
+    run.current_profile_id = None;
     run.config_nonce = None;
     run.config_result = None;
     run.last_action = None;
@@ -621,12 +652,14 @@ fn recipe_after_account(run: &mut RecipeRun, now: Instant) {
         run.outcome = "stopped";
         run.message = "已停止自动登录。".into();
         run.queue.clear();
+        run.profile_ids.clear();
         run.current = None;
         run.password_sent = false;
         run.last_totp_step = None;
         return;
     }
     if run.queue.is_empty() {
+        run.profile_ids.clear();
         run.outcome = "completed";
         let success = run.results.iter().filter(|row| row["ok"] == true).count();
         let failed = run.results.len().saturating_sub(success);
@@ -659,7 +692,7 @@ async fn recipe_drop_tab_async(w: &WebviewWindow, id: &str) -> Result<()> {
 }
 
 fn recipe_drop_tab_sync(w: &WebviewWindow, id: &str) -> Result<()> {
-    let dir = browser_base(w)?.join(id);
+    let _ = w;
     TABS.with(|state| -> Result<()> {
         let mut tabs = state.try_borrow_mut().map_err(failed)?;
         if let Some(index) = tabs.iter().position(|tab| tab.id == id) {
@@ -668,15 +701,7 @@ fn recipe_drop_tab_sync(w: &WebviewWindow, id: &str) -> Result<()> {
             drop(removed);
         }
         Ok(())
-    })?;
-    // WebView2 releases its profile files as the controller is dropped.
-    for _ in 0..10 {
-        if !dir.exists() || std::fs::remove_dir_all(&dir).is_ok() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(60));
-    }
-    Ok(())
+    })
 }
 
 async fn recipe_fail_current(w: &WebviewWindow, reason: String) {
@@ -724,11 +749,12 @@ async fn recipe_abort(w: &WebviewWindow, reason: String) {
             run.outcome = "failed";
             run.message = format!("自动任务已中止：{reason}");
             run.queue.clear();
+            run.profile_ids.clear();
             run.current = None;
+            run.current_profile_id = None;
             run.config_nonce = None;
             run.config_result = None;
             run.tab_id = None;
-            run.tab_dir = None;
             run.password_sent = false;
         }
     }
@@ -771,9 +797,33 @@ async fn recipe_eval(w: &WebviewWindow, tab_id: &str, payload: &V) -> V {
         .unwrap_or_else(|_| json!({"event":"script_error","detail":"invalid"}))
 }
 
-async fn recipe_start(w: &WebviewWindow, input: &str) -> Result<V> {
+async fn recipe_start(w: &WebviewWindow, input: &str, profiles: &V) -> Result<V> {
     let accounts = crate::workspace_recipe::parse_accounts(input)
         .map_err(|error| Fail::from(error.as_str()))?;
+    let rows = profiles
+        .as_array()
+        .ok_or_else(|| Fail::from("浏览器环境列表无效。"))?;
+    if rows.len() != accounts.len() {
+        return Err("浏览器环境数量与账号数量不一致。".into());
+    }
+    let mut profile_ids = VecDeque::new();
+    let mut seen_profiles = HashSet::new();
+    for (index, (account, row)) in accounts.iter().zip(rows).enumerate() {
+        let email = row["email"].as_str().unwrap_or("").trim();
+        let id = row["id"].as_str().unwrap_or("");
+        if !email.eq_ignore_ascii_case(&account.email) {
+            return Err(Fail::from(
+                format!("第 {} 个浏览器环境与账号不匹配。", index + 1).as_str(),
+            ));
+        }
+        if !valid_profile_id(id) {
+            return Err("浏览器环境 ID 无效。".into());
+        }
+        if !seen_profiles.insert(id.to_owned()) {
+            return Err("不同账号不能共用同一个浏览器环境。".into());
+        }
+        profile_ids.push_back(id.to_owned());
+    }
     if recipe_lock().as_ref().is_some_and(RecipeRun::active) {
         return Err("已有自动登录任务在运行。请等待完成或先停止。".into());
     }
@@ -811,8 +861,9 @@ async fn recipe_start(w: &WebviewWindow, input: &str) -> Result<V> {
         total,
         results: Vec::new(),
         current: None,
+        profile_ids,
+        current_profile_id: None,
         tab_id: None,
-        tab_dir: None,
         phase: RecipePhase::Launch,
         outcome: "running",
         message: "准备自动登录…".into(),
@@ -897,11 +948,12 @@ async fn recipe_advance(w: &WebviewWindow) -> Result<()> {
                 run.outcome = "stopped";
                 run.message = "已停止自动登录。".into();
                 run.queue.clear();
+                run.profile_ids.clear();
                 run.current = None;
+                run.current_profile_id = None;
                 run.config_nonce = None;
                 run.config_result = None;
                 run.tab_id = None;
-                run.tab_dir = None;
                 run.password_sent = false;
             }
         }
@@ -926,7 +978,7 @@ async fn recipe_advance(w: &WebviewWindow) -> Result<()> {
 }
 
 async fn recipe_launch(w: &WebviewWindow) -> Result<()> {
-    {
+    let id = {
         let mut guard = recipe_lock();
         let Some(run) = guard.as_mut() else {
             return Ok(());
@@ -936,7 +988,11 @@ async fn recipe_launch(w: &WebviewWindow) -> Result<()> {
         }
         if run.current.is_none() {
             if let Some(account) = run.queue.pop_front() {
+                let Some(profile_id) = run.profile_ids.pop_front() else {
+                    return Err("缺少对应的浏览器环境。".into());
+                };
                 run.current = Some(account);
+                run.current_profile_id = Some(profile_id);
                 recipe_reset_account(run);
             } else {
                 run.outcome = "completed";
@@ -944,18 +1000,20 @@ async fn recipe_launch(w: &WebviewWindow) -> Result<()> {
                 return Ok(());
             }
         }
+        let Some(id) = run.current_profile_id.clone() else {
+            return Err("缺少对应的浏览器环境。".into());
+        };
         let email = run.current.as_ref().unwrap().email.clone();
         run.phase = RecipePhase::Launch;
-        run.message = format!("正在为 {email} 创建隔离环境…");
+        run.message = format!("正在为 {email} 打开专属浏览器环境…");
         run.last_action = None;
         run.challenge_since = None;
-    }
-    let id = format!("auto-{}", uuid::Uuid::new_v4());
+        id
+    };
     let created = main_result(w, {
         let id = id.clone();
-        move |window| -> Result<std::path::PathBuf> {
+        move |window| -> Result<()> {
             let tab = create(window, &id)?;
-            let dir = browser_base(window)?.join(&id);
             let setup = (|| -> Result<()> {
                 tab.view.set_bounds(bounds(window)?).map_err(failed)?;
                 tab.view.set_visible(true).map_err(failed)?;
@@ -970,17 +1028,16 @@ async fn recipe_launch(w: &WebviewWindow) -> Result<()> {
                 tabs.push(tab);
                 Ok(())
             })?;
-            Ok(dir)
+            Ok(())
         }
     })
     .await;
     match created {
-        Ok(Ok(dir)) => {
+        Ok(Ok(())) => {
             let mut guard = recipe_lock();
             if let Some(run) = guard.as_mut() {
                 if run.active() {
                     run.tab_id = Some(id);
-                    run.tab_dir = Some(dir);
                     run.phase = RecipePhase::Login;
                     run.last_action = None;
                     run.deadline = Instant::now() + Duration::from_secs(180);
@@ -989,7 +1046,7 @@ async fn recipe_launch(w: &WebviewWindow) -> Result<()> {
             }
         }
         Ok(Err(error)) => {
-            recipe_fail_current(w, format!("无法创建隔离登录环境：{}", error.message)).await;
+            recipe_fail_current(w, format!("无法打开专属浏览器环境：{}", error.message)).await;
         }
         Err(error) => return Err(error),
     }
@@ -1502,16 +1559,21 @@ mod tests {
         ] {
             assert!(host(s).is_none());
         }
-        assert!(valid(&json!(["open", uuid::Uuid::new_v4().to_string()])));
+        let profile_id = uuid::Uuid::new_v4().to_string();
+        assert!(valid(&json!(["open", profile_id])));
+        let delete_id = uuid::Uuid::new_v4().to_string();
+        assert!(valid(&json!(["delete", delete_id])));
         assert!(valid(&json!([
             "recipe-start",
-            "a@example.com----pw----JBSWY3DPEHPK3PXP"
+            "a@example.com----pw----JBSWY3DPEHPK3PXP",
+            [{"email":"a@example.com","id":uuid::Uuid::new_v4().to_string()}]
         ])));
         assert!(valid(&json!(["recipe-status"])));
         assert!(valid(&json!(["recipe-stop"])));
         for a in [
             json!(["open", "../other"]),
             json!(["open", HOME]),
+            json!(["delete", "not-a-uuid"]),
             json!(["status", 1]),
             json!(["login"]),
             json!(["authorize", HOME]),
@@ -1520,6 +1582,8 @@ mod tests {
             json!(["recipe-start"]),
             json!(["recipe-start", ""]),
             json!(["recipe-start", 7]),
+            json!(["recipe-start", "a@example.com----pw----JBSWY3DPEHPK3PXP"]),
+            json!(["recipe-start", "a@example.com----pw----JBSWY3DPEHPK3PXP", [{"email":"a@example.com","id":"bad"}]]),
             json!(["recipe-status", 1]),
             json!(["recipe-stop", "now"]),
             json!([]),

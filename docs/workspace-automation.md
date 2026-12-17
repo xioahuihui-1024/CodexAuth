@@ -1,11 +1,13 @@
 # Windows 工作区：自动登录与账户初始配置
 
-当前 `feat/token-ledger` 分支在 Windows 工作区新增内置的固定剧本。用户在「自动登录并配置」里粘贴账号后，CapySwitch 依次在全新的隔离 WebView2 环境里完成登录、账户设置检查，并通过已有的官方 OAuth 流程导入 Codex 账号。
+当前 `feat/token-ledger` 分支在 Windows 工作区新增内置的固定剧本。用户在唯一的批量入口「批量导入账号」里粘贴账号后，CapySwitch 按邮箱建立或复用工作区浏览器环境（一个账号一个环境），再逐个在该专属隔离 WebView2 环境里完成登录、账户设置检查，并通过已有的官方 OAuth 流程导入 Codex 账号。
 
 ## 需求与验收
 
 - 输入为每行一个 `email----password----totp_secret`；空行忽略，最多 50 个，重复邮箱、字段缺失或 TOTP 密钥不是 Base32 时在开始前报错，错误只包含行号和字段名。
-- 每个账号使用新的临时浏览器环境，不复用上一个账号的 Cookie，也不写入工作区环境列表。处理完一个账号后关闭 WebView 并清理该环境目录。
+- 每个账号对应一个独立、持久的工作区浏览器环境，名称为邮箱并显示在左侧环境列表。已有同名环境会直接复用并取消归档，不会重复创建；每个环境 ID 必须唯一，后端核对环境邮箱与账号顺序不一致时拒绝启动。
+- 「批量导入账号」同时承担批量创建环境和自动登录，旧的仅创建空环境的独立入口已合并，不再有重复的「自动登录并配置」按钮。账号处理完只关闭对应 WebView，保留环境内的 Cookie 和登录状态，之后可在左侧重新打开。
+- 环境编辑区提供「删除环境及网页数据」，需要连续点击两次确认。删除前环境必须先「全部休眠」；删除会同时移除列表记录和 `BrowserWorkspaces/<id>` 网页数据。归档仍只是隐藏环境并保留网页数据。
 - 登录流程：打开 `chatgpt.com` → 点击登录 → 填邮箱 → 选择密码登录（若页面要求）→ 填密码 → 填写 RFC 6238 的 6 位 TOTP → 用同源 `/api/auth/session` 核对登录邮箱。
 - 登录后读取：
   - `GET /backend-api/settings/is_adult`：只读取年龄类别、是否已验证和是否可以发起验证。
@@ -13,7 +15,7 @@
   - `GET /backend-api/accounts/change_email/eligibility`：只检测邮箱更换资格和验证方式，不发起换绑。
 - 配置检查不阻塞官方授权导入；若设备代码、年龄或邮箱资格接口失败，结果卡片逐项显示失败原因。若登录会话无法核对为输入邮箱，则停止该账号且不导入。
 - 配置检查成功后自动调用工作区已有的「添加到 CapySwitch」逻辑：打开官方 OAuth、确认页面、接收本机回调，账号加密后加入 CapySwitch。单个账号失败时记录结果后继续下一个账号。
-- 用户可停止整个队列。停止或关闭窗口时取消进行中的授权、丢弃剩余队列、关闭临时浏览器并清除未完成的凭据。
+- 用户可停止整个队列。停止或关闭窗口时取消进行中的授权、丢弃剩余队列、关闭对应 WebView 并清除未完成的凭据；已创建的账号环境与网页数据保留。
 
 ## 年龄验证与桌面偏好
 
@@ -30,8 +32,8 @@
 
 - [workspace_recipe.rs](../src-tauri/src/workspace_recipe.rs)：账号行解析与长度限制、Base32 解码、RFC 6238 HMAC-SHA1 TOTP、桌面偏好检查及原子更新。
 - [recipe_agent.js](../src-tauri/src/recipe_agent.js)：嵌入 WebView 执行的固定浏览器剧本。包括页面状态识别、填表、密码入口选择、TOTP 输入、人机验证等待、同源设置 API 和 OAuth 确认按钮。
-- [workspace.rs](../src-tauri/src/workspace.rs)：`recipe-start`、`recipe-status`、`recipe-stop` 三个仅限工作区窗口的命令；队列、超时、临时环境生命周期、官方 OAuth 衔接和状态序列化。
-- [workspace.mjs](../src/ui/workspace.mjs)、[workspace.html](../src/ui/workspace.html)、[workspace.css](../src/ui/workspace.css)：输入页、侧栏进度、停止按钮和结果卡片。
+- [workspace.rs](../src-tauri/src/workspace.rs)：`recipe-start`、`recipe-status`、`recipe-stop`、`delete` 工作区命令；账号环境映射、队列、超时、WebView 生命周期、官方 OAuth 衔接和状态序列化。
+- [workspace.mjs](../src/ui/workspace.mjs)、[workspace.html](../src/ui/workspace.html)、[workspace.css](../src/ui/workspace.css)：统一的批量导入入口、按邮箱创建/复用环境、输入页、侧栏进度、停止按钮、结果卡片和环境删除。
 
 ## 安全边界与已知限制
 
@@ -42,7 +44,7 @@
 - TOTP 固定为常见的 SHA-1、6 位、30 秒周期；不解析 `otpauth://` URI、自定义位数/周期或 SHA-256/SHA-512 密钥。
 - 页面识别使用字段属性、按钮可访问文本和中英文文案，不依赖固定 CSS 类名。OpenAI 改版页面时可能需要更新 [recipe_agent.js](../src-tauri/src/recipe_agent.js) 的识别规则。设置与授权接口在已安装 ChatGPT 桌面版内置的 Web 资源中核对过，但真实账号端到端流程仍需专用测试账号验证。
 - 邮箱更换只检查资格；选择新邮箱、接收验证码和完成换绑不在本轮范围内。
-- 关闭窗口或崩溃后可能留下 `BrowserWorkspaces/auto-*` 目录；下次开始自动任务时会先清理这类未登记目录。成功停止时则当次删除。
+- 旧版临时 `BrowserWorkspaces/auto-*` 目录会在开始新的批量任务时清理；新版本的专属环境只在用户确认删除环境或卸载应用后删除，不在账号结束、停止或关闭窗口时自动删除。
 
 ## 验证
 
@@ -53,8 +55,8 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml workspace
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
-- `scripts/validate-recipe.js` 用 Playwright 路由拦截在 `chatgpt.com` / `auth.openai.com` 的隔离模拟页面上验证：入口点击、邮箱、密码回退、TOTP 闸门、邮箱验证码不误填、人机验证停止、配置 API 请求头/路径、OAuth Continue 选择以及错误邮箱拒绝。
-- `scripts/validate-workspace.js` 用模拟 Tauri 桥验证输入校验错误、队列进度、结果卡片、成功/失败统计、停止流程、解锁界面，以及密码和 TOTP 密钥不进入 `localStorage`。
+- `scripts/validate-recipe.js` 用 Playwright 路由拦截在 `chatgpt.com` / `auth.openai.com` 的隔离模拟页面上验证：入口点击、邮箱、密码回退、TOTP 闸门与「如何找到验证码」帮助层、邮箱验证码不误填、人机验证停止、配置 API 请求头/路径、OAuth 账户选择与 Continue、以及错误邮箱拒绝。
+- `scripts/validate-workspace.js` 用模拟 Tauri 桥验证输入校验错误、统一的批量入口、按邮箱一对一创建/复用环境、队列进度、结果卡片、成功/失败统计、停止流程、解锁界面、环境删除，以及密码和 TOTP 密钥不进入 `localStorage`。
 - 单元测试覆盖账号解析、拒绝错误但不回显秘密、RFC 6238 向量、偏好补齐、保留其他配置和无效文件不写入。
 - 未完成真实 ChatGPT 账号的浏览器登录、真实设备代码开关和真实 OAuth 导入端到端验证；这些步骤依赖账号、网络与 OpenAI 当前页面。
 - 本次最终检查结果：`npm run lint`、`npm run test:ui` 通过；`cargo test` 95 个单元测试和 1 个集成测试通过、2 个需外部环境的测试忽略（本机临时目录需指向可写目录运行）。`npm run smoke:tauri` 在当前桌面会话中报窗口/托盘操作失败，未计为通过，也不代表自动登录已通过系统 WebView 实测。
