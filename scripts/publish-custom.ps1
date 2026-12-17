@@ -65,7 +65,8 @@ try {
             $signature = [Convert]::ToBase64String($rsa.SignData($message,'SHA256',[Security.Cryptography.RSASignaturePadding]::Pkcs1))
         } finally { $rsa.Dispose() }
         $notes = (Get-Content ../../docs/custom-release.md -Raw) + [Environment]::NewLine + "<!-- capyswitch-rsa:$signature -->"
-        Set-Content -Path notes.md -Value $notes -Encoding utf8NoBOM
+        $utf8 = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText((Join-Path (Get-Location) 'notes.md'), $notes, $utf8)
         gh release create "capyswitch-v$version" $exe $apk SHA256SUMS.txt --repo $repo --target $commit --draft --title "CapySwitch $version · Windows + Android" --notes-file notes.md
         $id = gh api "repos/$repo/releases?per_page=100" | ConvertFrom-Json | ForEach-Object { $_ } | Where-Object { $_.draft -and $_.tag_name -eq "capyswitch-v$version" } | Select-Object -ExpandProperty id
         if (!$id) { throw 'Draft not found' }
