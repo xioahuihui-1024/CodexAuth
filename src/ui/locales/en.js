@@ -2,7 +2,7 @@
   const messages = {
     "雷达": "Radar",
     "浏览器": "Browser",
-    "请在浏览器工作区完成设备授权": "Complete device authorization in the browser workspace",
+    "请在浏览器工作区完成授权": "Complete authorization in the browser workspace",
     "总览": "Overview",
     "正在下载并验证 v{0}，完成后自动重启": "Downloading and verifying v{0}. CapySwitch will restart automatically.",
     "全部": "All",

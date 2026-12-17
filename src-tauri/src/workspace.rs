@@ -14,27 +14,28 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use windows::core::{Interface, PWSTR};
 use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
-pub(crate) const DEVICE: &str = "https://auth.openai.com/codex/device";
 const HOME: &str = "https://chatgpt.com/";
 const MAX_LIVE: usize = 2;
 // A workspace request belongs to one live native view. No renderer can supply
 // the owner token, select a verification URL, or inspect a panel login.
-struct Device {
+struct Authorization {
     owner: String,
+    opened: bool,
     engine: crate::engine::Engine,
 }
-impl Drop for Device {
+impl Drop for Authorization {
     fn drop(&mut self) {
         self.engine
-            .send("workspace-device-cancel", json!([self.owner]));
+            .send("workspace-oauth-cancel", json!([self.owner]));
     }
 }
 struct Tab {
-    device: Option<Device>,
+    authorization: Option<Authorization>,
     id: String,
     view: WebView,
     blocked: Rc<Cell<bool>>,
     loading: Rc<Cell<bool>>,
+    callback: Rc<RefCell<Option<Callback>>>,
 }
 // WebView2 controllers must stay on the STA that created them. Active tab is last.
 thread_local! {
@@ -56,6 +57,12 @@ pub fn valid(a: &V) -> bool {
         return false;
     };
     match a[0].as_str() {
+        Some("navigate") => {
+            args.len() == 2
+                && a[1]
+                    .as_str()
+                    .is_some_and(|url| url.len() <= 8192 && site(url).is_some())
+        }
         Some("open" | "authorize" | "cancel-auth" | "auth-status") => {
             args.len() == 2
                 && a[1].as_str().is_some_and(|id| {
@@ -68,6 +75,84 @@ pub fn valid(a: &V) -> bool {
             | "pause",
         ) => args.len() == 1,
         _ => false,
+    }
+}
+
+fn site(url: &str) -> Option<tauri::Url> {
+    let u = tauri::Url::parse(url).ok()?;
+    let host = u.host_str()?;
+    (u.scheme() == "https"
+        && u.username().is_empty()
+        && u.password().is_none()
+        && u.port().is_none()
+        && host.parse::<std::net::IpAddr>().is_err()
+        && !host.contains(':')
+        && host.contains('.')
+        && !host.ends_with('.')
+        && !host.ends_with(".localhost")
+        && !host.ends_with(".local"))
+    .then_some(u)
+}
+
+#[derive(Debug)]
+struct Callback {
+    url: tauri::Url,
+    state: String,
+}
+impl Callback {
+    fn from_login(raw: &str) -> Result<Self> {
+        crate::login::official(raw)?;
+        let direct = tauri::Url::parse(raw).map_err(failed)?;
+        let wrapped = direct.query_pairs().find(|(k, _)| k == "authorize_url");
+        let url = if let Some((_, inner)) = wrapped {
+            crate::login::official(&inner)?;
+            tauri::Url::parse(&inner).map_err(failed)?
+        } else {
+            direct
+        };
+        if url.host_str() != Some("auth.openai.com") || url.path() != "/oauth/authorize" {
+            return Err("无法识别官方授权页。".into());
+        }
+        let field = |name| {
+            url.query_pairs()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.into_owned())
+                .ok_or("授权参数缺失。")
+        };
+        let raw_callback = field("redirect_uri")?;
+        let callback = tauri::Url::parse(&raw_callback).map_err(failed)?;
+        let state = field("state")?;
+        if callback.scheme() != "http"
+            || !matches!(
+                callback.host_str(),
+                Some("127.0.0.1" | "localhost" | "[::1]")
+            )
+            || callback.port().is_none()
+            || callback.path() != "/auth/callback"
+            || callback.query().is_some()
+            || callback.fragment().is_some()
+            || !callback.username().is_empty()
+            || callback.password().is_some()
+            || state.is_empty()
+        {
+            return Err("官方授权回调地址无效。".into());
+        }
+        Ok(Self {
+            url: callback,
+            state,
+        })
+    }
+    fn accepts(&self, raw: &str) -> bool {
+        let Ok(mut u) = tauri::Url::parse(raw) else {
+            return false;
+        };
+        let state_matches = u
+            .query_pairs()
+            .filter(|(key, _)| key == "state")
+            .map(|(_, v)| v.into_owned())
+            .eq([self.state.clone()]);
+        u.set_query(None);
+        state_matches && u == self.url
     }
 }
 
@@ -154,6 +239,8 @@ fn create(w: &WebviewWindow, id: &str) -> Result<Tab> {
     let blocked = Rc::new(Cell::new(false));
     let denied = blocked.clone();
     let popup = blocked.clone();
+    let callback = Rc::new(RefCell::new(None::<Callback>));
+    let allowed_callback = callback.clone();
     let loading = Rc::new(Cell::new(true));
     let busy = loading.clone();
     let view = WebViewBuilder::new_with_web_context(&mut context)
@@ -164,7 +251,12 @@ fn create(w: &WebviewWindow, id: &str) -> Result<Tab> {
         .with_general_autofill_enabled(false)
         .with_default_context_menus(false)
         .with_navigation_handler(move |url| {
-            let ok = host(&url).is_some() || url == "about:blank";
+            let ok = url == "about:blank"
+                || site(&url).is_some()
+                || allowed_callback
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|callback| callback.accepts(&url));
             denied.set(!ok);
             ok
         })
@@ -184,17 +276,18 @@ fn create(w: &WebviewWindow, id: &str) -> Result<Tab> {
         view.load_url(HOME).map_err(failed)?;
     }
     Ok(Tab {
-        device: None,
+        authorization: None,
         id: id.to_owned(),
         view,
         blocked,
         loading,
+        callback,
     })
 }
 
 fn run(w: &WebviewWindow, a: V, tabs: &mut Vec<Tab>) -> Result<V> {
     let op = a[0].as_str().unwrap();
-    if tabs.last().is_some_and(|t| t.device.is_some())
+    if tabs.last().is_some_and(|t| t.authorization.is_some())
         && !matches!(op, "status" | "resize" | "reload")
     {
         return Err("请先完成或取消授权。".into());
@@ -227,6 +320,9 @@ fn run(w: &WebviewWindow, a: V, tabs: &mut Vec<Tab>) -> Result<V> {
     } else if let Some(t) = tabs.last() {
         match op {
             "cover" | "uncover" => t.view.set_visible(op == "uncover").map_err(failed)?,
+            "navigate" => {
+                t.view.load_url(a[1].as_str().unwrap()).map_err(failed)?;
+            }
             "home" => t.view.load_url(HOME).map_err(failed)?,
             "reload" => t.view.reload().map_err(failed)?,
             "back" if t.view.can_go_back().unwrap_or(false) => t.view.go_back().map_err(failed)?,
@@ -240,19 +336,31 @@ fn run(w: &WebviewWindow, a: V, tabs: &mut Vec<Tab>) -> Result<V> {
     let Some(t) = tabs.last() else {
         return Ok(json!({"live":[]}));
     };
+    let url = t.view.url().ok().and_then(|raw| site(&raw));
+    let address = url.clone().map(|mut url| {
+        if url.host_str() == Some("auth.openai.com") || t.authorization.is_some() {
+            url.set_query(None);
+            url.set_fragment(None);
+        }
+        url.to_string()
+    });
     Ok(
-        json!({"id":t.id,"live":tabs.iter().map(|t|&t.id).collect::<Vec<_>>(),
-        "authorizing":t.device.is_some(), "host":t.view.url().ok().and_then(|s|host(&s)),"blocked":t.blocked.get(),"loading":t.loading.get(),
+        json!({"address":address,"id":t.id,"live":tabs.iter().map(|t|&t.id).collect::<Vec<_>>(),
+        "authorizing":t.authorization.is_some(), "host":url.as_ref().and_then(|u|u.host_str()),"blocked":t.blocked.get(),"loading":t.loading.get(),
         "back":t.view.can_go_back().unwrap_or(false),"forward":t.view.can_go_forward().unwrap_or(false)}),
     )
 }
 
 type Reply = tokio::sync::oneshot::Receiver<std::result::Result<V, String>>;
-fn device_command(w: &WebviewWindow, a: &V, tab: Option<&mut Tab>) -> Result<Reply> {
+fn authorization_command(
+    w: &WebviewWindow,
+    a: &V,
+    tab: Option<&mut Tab>,
+) -> Result<(Reply, String)> {
     let tab = tab.filter(|t| a[1] == t.id).ok_or("请重新选择环境。")?;
     let url = tab.view.url().unwrap_or_default();
     if a[0] == "authorize" {
-        if tab.device.is_some()
+        if tab.authorization.is_some()
             || tab.loading.get()
             || !matches!(
                 host(&url).as_deref(),
@@ -263,25 +371,31 @@ fn device_command(w: &WebviewWindow, a: &V, tab: Option<&mut Tab>) -> Result<Rep
         }
         let engine = w.state::<crate::engine::Engine>().inner().clone();
         let owner = uuid::Uuid::new_v4().to_string();
-        tab.view.load_url(DEVICE).map_err(failed)?;
-        let reply = engine.request("workspace-device-start", json!([owner]));
-        tab.device = Some(Device { owner, engine });
-        return Ok(reply);
+        let reply = engine.request("workspace-oauth-start", json!([owner]));
+        tab.authorization = Some(Authorization {
+            owner: owner.clone(),
+            engine,
+            opened: false,
+        });
+        return Ok((reply, owner));
     }
-    let device = tab.device.as_ref().ok_or("授权已结束。")?;
+    let device = tab.authorization.as_ref().ok_or("授权已结束。")?;
+    let owner = device.owner.clone();
     if a[0] == "cancel-auth" {
         let reply = device
             .engine
-            .request("workspace-device-cancel", json!([device.owner]));
-        tab.device = None;
-        return Ok(reply);
+            .request("workspace-oauth-cancel", json!([device.owner]));
+        tab.authorization = None;
+        tab.callback.replace(None);
+        let _ = tab.view.load_url(HOME);
+        return Ok((reply, owner));
     }
-    // The verification page can redirect to a sign-in challenge on the same
-    // origin. Never pass the code to the remote view or append it to a URL.
-    let show_code = host(&url).as_deref() == Some("auth.openai.com") && !tab.loading.get();
-    Ok(device
-        .engine
-        .request("workspace-device-status", json!([device.owner, show_code])))
+    Ok((
+        device
+            .engine
+            .request("workspace-oauth-status", json!([device.owner])),
+        owner,
+    ))
 }
 
 pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
@@ -289,19 +403,52 @@ pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
         a[0].as_str(),
         Some("authorize" | "auth-status" | "cancel-auth")
     ) {
+        let a_id = a[1].as_str().unwrap().to_owned();
         let (tx, rx) = tokio::sync::oneshot::channel();
         let window = w.clone();
         w.run_on_main_thread(move || {
             let result = TABS.with(|t| {
-                device_command(&window, &a, t.try_borrow_mut().map_err(failed)?.last_mut())
+                authorization_command(&window, &a, t.try_borrow_mut().map_err(failed)?.last_mut())
             });
             let _ = tx.send(result);
         })?;
-        let response = rx.await.map_err(failed)??;
-        return response
+        let (response, owner) = rx.await.map_err(failed)??;
+        let mut progress = response
             .await
             .map_err(failed)?
-            .map_err(|e| Fail::from(e.as_str()));
+            .map_err(|e| Fail::from(e.as_str()))?;
+        if let Some(url) = progress
+            .as_object_mut()
+            .and_then(|obj| obj.remove("url"))
+            .and_then(|v| v.as_str().map(str::to_owned))
+        {
+            let callback = Callback::from_login(&url)?;
+            let target = a_id;
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            w.run_on_main_thread(move || {
+                let result: Result<()> = TABS.with(|tabs| {
+                    let mut tabs = tabs.try_borrow_mut().map_err(failed)?;
+                    let tab = tabs
+                        .last_mut()
+                        .filter(|t| t.id == target)
+                        .ok_or("授权已结束。")?;
+                    let authorization = tab
+                        .authorization
+                        .as_mut()
+                        .filter(|attempt| attempt.owner == owner)
+                        .ok_or("授权已结束。")?;
+                    if !authorization.opened {
+                        tab.callback.replace(Some(callback));
+                        tab.view.load_url(&url).map_err(failed)?;
+                        authorization.opened = true;
+                    }
+                    Ok(())
+                });
+                let _ = tx.send(result);
+            })?;
+            rx.await.map_err(failed)??;
+        }
+        return Ok(progress);
     }
     let (tx, rx) = tokio::sync::oneshot::channel();
     let window = w.clone();
@@ -324,6 +471,42 @@ pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
 mod tests {
     use super::*;
     #[test]
+    fn workspace_address_and_oauth() {
+        assert!(site("https://example.com/docs").is_some());
+        for url in [
+            "http://example.com",
+            "https://tauri.localhost",
+            "https://127.0.0.1",
+            "file:///x",
+            "https://user@example.com",
+        ] {
+            assert!(site(url).is_none());
+        }
+        let target = "http://127.0.0.1:1455/auth/callback";
+        let mut direct = tauri::Url::parse("https://auth.openai.com/oauth/authorize").unwrap();
+        direct
+            .query_pairs_mut()
+            .append_pair("state", "demo")
+            .append_pair("redirect_uri", target);
+        let mut outer = tauri::Url::parse("https://chatgpt.com/codex/desktop-auth").unwrap();
+        outer
+            .query_pairs_mut()
+            .append_pair("authorize_url", direct.as_str());
+        for url in [direct, outer] {
+            let c = Callback::from_login(url.as_str()).unwrap();
+            let ok = format!("{target}?code=sample&state=demo");
+            assert!(c.accepts(&ok));
+            for bad in [
+                ok.replace("demo", "wrong"),
+                ok.replace("1455", "1456"),
+                ok.replace("127.0.0.1", "localhost"),
+                format!("{ok}&state=demo"),
+            ] {
+                assert!(!c.accepts(&bad));
+            }
+        }
+    }
+    #[test]
     fn fixed_destinations_and_local_ids() {
         assert_eq!(host(HOME).as_deref(), Some("chatgpt.com"));
         for s in [
@@ -342,7 +525,7 @@ mod tests {
             json!(["open", HOME]),
             json!(["status", 1]),
             json!(["login"]),
-            json!(["authorize", DEVICE]),
+            json!(["authorize", HOME]),
             json!(["auth-status"]),
             json!(["cancel-auth", "123"]),
             json!([]),

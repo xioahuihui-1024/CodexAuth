@@ -100,17 +100,10 @@ impl Login {
     }
 
     #[cfg(windows)]
-    pub(crate) fn workspace_progress(&self, show_code: bool) -> Result<V> {
+    pub(crate) fn workspace_progress(&self) -> Result<V> {
         let mut progress = json!({"state":self.status["state"]});
-        if self.status["state"] == "waiting" {
-            if self.workspace.is_none() || !self.device || self.link()? != crate::workspace::DEVICE
-            {
-                return Err("设备码不可用".into());
-            }
-            progress["remaining"] = json!((self.deadline - ms()).max(0) / 1000);
-            if show_code {
-                progress["code"] = self.device_info()?["code"].clone();
-            }
+        if self.status["state"] == "waiting" && self.workspace.is_some() && !self.device {
+            progress["url"] = self.link()?;
         }
         Ok(progress)
     }
@@ -243,12 +236,11 @@ impl Core {
             .map(|pos| self.store.rows()[pos]["displayName"].clone());
         self.login.status =
             json!({"state":"waiting","canCancel":true,"canOpen":true,"reauthLabel":label});
-        if device {
-            self.login.status = if self.login.workspace.is_some() {
-                json!({"state":"waiting","canCancel":true,"inWorkspace":true})
-            } else {
-                json!({"state":"waiting","canCancel":true,"deviceRequest":self.login.id})
-            };
+        if self.login.workspace.is_some() {
+            self.login.status = json!({"state":"waiting","canCancel":true,"inWorkspace":true});
+        } else if device {
+            self.login.status =
+                json!({"state":"waiting","canCancel":true,"deviceRequest":self.login.id});
         } else if !self.login.manual_browser {
             let _ = self.reopen();
         }
@@ -328,23 +320,18 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn workspace_shows_code_only_for_the_official_device_page() {
-        let mut l = Login {
+    fn workspace_progress_contains_only_its_pending_browser_link() {
+        let mut login = Login {
             dir: Some(tempfile::tempdir().unwrap()),
-            device: true,
             status: json!({"state":"waiting"}),
             deadline: ms() + 300000,
             workspace: Some("test".into()),
-            user_code: "TEST-ONLY".into(),
-            url: crate::workspace::DEVICE.into(),
+            url: "https://auth.openai.com/oauth/authorize".into(),
             ..Default::default()
         };
-        assert_eq!(l.workspace_progress(true).unwrap()["code"], "TEST-ONLY");
-        assert!(l.workspace_progress(false).unwrap()["code"].is_null());
-        l.url.push_str("?next=external");
-        assert!(l.workspace_progress(true).is_err());
-        l.status = json!({"state":"done"});
-        assert_eq!(l.workspace_progress(true).unwrap(), json!({"state":"done"}));
+        assert_eq!(login.workspace_progress().unwrap()["url"], login.url);
+        login.status = json!({"state":"done"});
+        assert_eq!(login.workspace_progress().unwrap(), json!({"state":"done"}));
     }
 
     #[test]

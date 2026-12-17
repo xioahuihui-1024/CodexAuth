@@ -4,7 +4,7 @@ const {fixture} = require("./browser-fixture");
 async function test() {
   const {page,errors,close}=await fixture(1040,720,`
     const live=[];
-    let auth=false;
+    let auth=false, address="https://chatgpt.com/";
     window.finish=()=>{auth="done";};
     window.__TAURI_INTERNALS__={invoke:async (_, {op,args})=>{
       if(op!=="workspace:action") throw Error("Unexpected command");
@@ -14,15 +14,16 @@ async function test() {
         auth=true;
         return {state:"starting"};
       }
-      if(action==="auth-status") return auth==="done"?{state:"done"}:{state:"waiting",code:"TEST-ONLY",remaining:250};
+      if(action==="auth-status") return auth==="done"?{state:"done"}:{state:"waiting",};
       if(action==="cancel-auth"){auth=false;return {state:"cancelled"};}
+      if(action==="navigate") address=id;
       if(action==="open") {
         if(live.includes(id)) live.splice(live.indexOf(id),1);
         live.push(id);
         if(live.length>2) live.shift();
       }
       if(action==="pause") live.length=0;
-      return {id:live.at(-1),live:[...live],host:live.length?"chatgpt.com":null,authorizing:!!auth};
+      return {id:live.at(-1),live:[...live],address,host:live.length?"chatgpt.com":null,authorizing:!!auth};
     }};
   `);
   try {
@@ -76,16 +77,19 @@ async function test() {
     await page.click("#create");
     assert.equal(await page.locator(".entry").count(),23);
     assert.equal(await page.innerText("#live"),"已打开 1 / 2");
+    await page.fill("#url","example.com/docs");
+    await page.press("#url","Enter");
+    assert.equal(await page.inputValue("#url"),"https://example.com/docs");
     await page.click("#authorize");
-    assert.equal(await page.textContent("#deviceCode"),"TEST-ONLY");
+    assert.match(await page.textContent("#progress"),/确认授权/);
     assert.equal(await page.evaluate(()=>document.querySelector("#list").inert),true);
     await page.click("#stop");
-    assert.equal(await page.textContent("#deviceCode"),"");
+    assert.equal(await page.locator("#verification").isVisible(),false);
     await page.click("#authorize");
     await page.evaluate(()=>window.finish());
     await page.waitForSelector("#verification",{state:"hidden"});
     assert.match(await page.innerText("#notice"),/已保存/);
-    assert.equal(await page.textContent("#deviceCode"),"");
+    assert.equal(await page.locator("#verification").isVisible(),false);
     assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(localStorage)),/TEST-ONLY|not-valid|售后群/);
     await page.evaluate(()=>localStorage.setItem("codexauth.language","en"));
     await page.setViewportSize({width:850,height:580});
@@ -93,7 +97,7 @@ async function test() {
     assert.equal(await page.innerText("#add b"),"New profile");
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     assert.deepEqual(errors,[]);
-    console.log("Workspace passed: create, switch, resume, search, rename, archive, restore, batch preview and device consent.");
+    console.log("Workspace passed: create, switch, resume, search, rename, archive, restore, batch preview and browser consent.");
   } finally { await close(); }
 }
 test().catch(error=>{console.error(error);process.exitCode=1;});

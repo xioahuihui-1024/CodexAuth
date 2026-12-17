@@ -7,8 +7,8 @@ const strings = {
   alias:l("环境名称","Profile name"), cancel:l("取消","Cancel"), pause:l("全部休眠","Sleep all"),
   title:l("每个账号，一个独立环境","A separate space for each account"),
   detail:l("为自己的账号创建环境，在网页上完成首次登录。下次直接点击环境名称，继续使用仍然有效的登录状态。","Create a profile for your own account and sign in on the website. Select it again to reuse a valid session."),
-  tip:l("登录后点击「添加到 CapySwitch」，在官方页面确认设备码。若账号未启用设备码，请从「账号」页使用浏览器授权。","Select Add to CapySwitch after signing in and confirm the device code. If device login is unavailable, use Accounts instead."),
-  authorize:l("添加到 CapySwitch","Add to CapySwitch"),verify:l("官方设备授权","Device authorization"),
+  tip:l("登录后点击「添加到 CapySwitch」，在右侧官方页面确认授权。","Select Add to CapySwitch after signing in and confirm on the official page."),
+  authorize:l("添加到 CapySwitch","Add to CapySwitch"),verify:l("官方浏览器授权","Browser authorization"),
   stop:l("取消授权","Cancel authorization"),batch:l("批量创建环境","Create profiles"),
   format:l("每行一个环境名或邮箱，可在末尾加 ----。请勿粘贴密码或密钥。已有环境和归档环境都会参与去重。","One label or email per line. A trailing ---- is optional. Never paste passwords or keys. Includes archived profiles in duplicate checks."),
   limit:l("最多保留两个网页。较早的页面会关闭，请先保存草稿。","Only two pages stay open. Save drafts before switching."),
@@ -141,16 +141,14 @@ function renderState(data){
   by("pause").hidden=!!authorizing;
   by("address").classList.toggle("ready",!!data.host && !data.loading);
   by("current").textContent=profiles.find(p=>p.id===data.id)?.name||"";
-  by("host").textContent=(data.host || (data.id?l("正在加载…","Loading…"):"ChatGPT"))+(data.blocked?l(" · 外链或弹窗已拦截"," · Link or popup blocked"):"");
+  by("url").title=(data.host || (data.id?l("正在加载…","Loading…"):"ChatGPT"))+(data.blocked?l(" · 外链或弹窗已拦截"," · Link or popup blocked"):"");
+  if(document.activeElement!==by("url")) by("url").value=data.address || "";
+  by("url").disabled=!data.id || authorizing;
   for(const key of ["back","forward","reload","home","pause"])
     by(key).disabled=!data.id || data[key]===false || (!!authorizing && key!=="reload");
 }
 let authorizing=false, polling=false, stopping=false;
 const invoke=(...args)=>window.__TAURI_INTERNALS__.invoke("bridge",{op:"workspace:action",args});
-function code(value=""){
-  by("deviceCode").textContent=value;
-  by("deviceCode").hidden=!value;
-}
 function lockAuth(value){
   authorizing=value;
   by("verification").hidden=!value;
@@ -160,12 +158,10 @@ function lockAuth(value){
 async function stopAuth(message){
   if(stopping || !authorizing) return;
   stopping=true;
-  code();
   try {
     const end=await invoke("cancel-auth",active.id);
     if(end.state==="done") message=l("账号已保存，当前 Codex 登录未改变。","Saved. Active Codex account unchanged.");
   } catch { /* A closed or detached view already released its request. */ }
-  by("expires").textContent="";
   by("notice").textContent=message;
   lockAuth(false);
   stopping=false;
@@ -177,24 +173,20 @@ async function pollAuth(){
     const result=await invoke("auth-status",active.id);
     if(!authorizing || stopping) return;
     if(result.state==="waiting"){
-      code(document.hidden ? "" : result.code);
-      by("progress").textContent=result.code?
-        l("核对右侧官网账号并输入下方设备码。请勿分享。","Check your account and enter this code on the official page. Keep it private."):
-        l("请在右侧完成登录，等待官方验证页。","Sign in on the right and wait for verification.");
-      by("expires").textContent=l("剩余 ","Remaining ")+Math.floor(result.remaining/60)+":"+String(result.remaining%60).padStart(2,"0");
+      by("progress").textContent=l("在右侧核对账号并确认授权，完成后会自动添加。","Check your account and confirm on the right.");
     }else if(result.state==="done"){
       await stopAuth(l("账号已保存，当前 Codex 登录未改变。","Saved. Active Codex account unchanged."));
     }else if(result.state!=="starting"){
-      await stopAuth(result.state==="cancelled"?l("授权已取消","Authorization cancelled"):l("授权未完成或超时。请检查是否已启用设备码登录。","Not completed or timed out. Check device code sign-in settings."));
+      await stopAuth(result.state==="cancelled"?l("授权已取消","Authorization cancelled"):l("授权未完成或已超时。","Authorization did not complete or timed out."));
     }
-  }catch{ await stopAuth(l("设备码不可用，请重新授权。","Device code unavailable. Try again.")); }
+  }catch{ await stopAuth(l("授权页面无法打开。可返回账号页使用官方浏览器流程。","Could not open authorization. Use Accounts for browser sign-in.")); }
   finally {polling=false;}
 }
 by("authorize").onclick=async()=>{
   if(authorizing || !active.id || busy) return;
   by("notice").textContent="";
   by("editor").hidden=true;
-  by("progress").textContent=l("正在请求设备码…","Requesting device code…");
+  by("progress").textContent=l("正在打开官方授权页…","Opening official authorization…");
   lockAuth(true);
   try {
     await invoke("authorize",active.id);
@@ -204,13 +196,13 @@ by("authorize").onclick=async()=>{
   }
 };
 by("stop").onclick=()=>stopAuth(l("已取消授权","Authorization cancelled"));
-document.addEventListener("visibilitychange",()=>{if(document.hidden)code();else pollAuth();});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollAuth();});
 
 async function command(op,...args) {
   if(authorizing && !["resize","status","reload"].includes(op)) return;
   if(busy){
     if(op==="resize") resizePending=true;
-    if(op==="open" || op==="pause") pending=[op,...args];
+    if(op==="open" || op==="pause" || op==="navigate") pending=[op,...args];
     return;
   }
   busy=true;
@@ -227,7 +219,9 @@ async function command(op,...args) {
     if(data.authorizing && !authorizing && !stopping) lockAuth(true);
     if(authorizing) await pollAuth();
   } catch {
-    by("notice").textContent=l("操作失败，请重试或检查 WebView2 运行时。","Try again or check the WebView2 runtime.");
+    by("notice").textContent=op==="navigate"?
+      l("无法打开此网址。请输入使用 HTTPS 的网站地址。","Enter a valid HTTPS website address."):
+      l("操作失败，请重试或检查 WebView2 运行时。","Try again or check the WebView2 runtime.");
   } finally {
     busy=false;
     if(pending){
@@ -237,6 +231,20 @@ async function command(op,...args) {
     } else if(resizePending){resizePending=false;command("resize");}
   }
 }
+const address=by("url");
+address.placeholder=l("输入网站地址","Enter a website address");
+address.setAttribute("aria-label",address.placeholder);
+address.onfocus=()=>address.select();
+address.onblur=()=>{address.value=active.address || "";};
+by("address").onsubmit=e=>{
+  e.preventDefault();
+  const input=address.value.trim();
+  if(!input || address.disabled) return;
+  const url=/^[a-z][a-z0-9+.-]*:/i.test(input)?input:"https://"+input;
+  address.blur();
+  by("notice").textContent="";
+  command("navigate",url);
+};
 for(const b of document.querySelectorAll("[data-action]")){
   b.title=strings[b.id]; b.setAttribute("aria-label",strings[b.id]);
   b.onclick=()=>command(b.id);
@@ -248,7 +256,7 @@ by("archives").onclick=()=>{archived=!archived; by("find").value=""; by("editor"
 let names=[];
 function closeBatch(){
   if (by("batchPage").hidden) return;
-  for(const id of ["list","archives","find","add","batch","authorize","pause","home","back","forward","reload"]) by(id).inert=false;
+  for(const id of ["list","archives","find","add","batch","authorize","address","pause","home","back","forward","reload"]) by(id).inert=false;
   if(active.id) invoke("uncover").catch(()=>{by("notice").textContent=l("请重新打开环境。","Reopen this profile.");});
   by("input").value="";
   names=[];
@@ -287,7 +295,7 @@ by("batch").onclick=async()=>{
     try { await invoke("cover"); }
     catch {by("notice").textContent=l("请稍后重试。","Try again later.");return;}
   }
-  for(const id of ["list","archives","find","add","batch","authorize","pause","home","back","forward","reload"]) by(id).inert=true;
+  for(const id of ["list","archives","find","add","batch","authorize","address","pause","home","back","forward","reload"]) by(id).inert=true;
   by("notice").textContent="";
   by("editor").hidden=true;
   by("batchPage").hidden=false;

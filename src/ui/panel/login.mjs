@@ -42,7 +42,7 @@ export function renderAccountLogin(login = {}) {
   };
   els.accountLoginStatus.textContent = labels[login.state] || t((login.message || "").replace("登录并添加", "添加账号"));
   if (login.deviceRequest) els.accountLoginStatus.textContent = t("在自己的另一台设备打开下方地址，输入设备码。请勿分享设备码。");
-  if (login.inWorkspace) els.accountLoginStatus.textContent = t("请在浏览器工作区完成设备授权");
+  if (login.inWorkspace) els.accountLoginStatus.textContent = t("请在浏览器工作区完成授权");
   renderDevice(login);
   if (busy && els.addAccountDialog.open) els.addAccountDialog.close();
   els.copyAccountLoginBtn.hidden = login.state !== "waiting" || login.canOpen !== true;

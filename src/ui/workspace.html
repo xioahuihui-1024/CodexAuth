@@ -24,8 +24,6 @@
     <section id="verification" hidden>
       <b data-t="verify"></b>
       <div id="progress" role="status"></div>
-      <strong id="deviceCode" hidden></strong>
-      <small id="expires"></small>
       <button id="stop" data-t="stop"></button>
     </section>
     <div id="notice" role="status"></div>
@@ -38,7 +36,7 @@
       <button id="forward" data-action>→</button>
       <button id="reload" data-action>↻</button>
       <button id="home" data-action>⌂</button>
-      <div id="address"><i></i><span id="host">ChatGPT</span><b id="current"></b></div>
+      <form id="address"><i></i><input id="url" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-label="Website URL"><b id="current"></b></form>
       <button id="authorize" class="primary" data-t="authorize" disabled></button>
       <button id="pause" data-action data-t="pause"></button>
     </section>

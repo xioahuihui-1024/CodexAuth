@@ -47,7 +47,7 @@ impl Engine {
             "shutdown"
                 | "account:delete"
                 | "account:switch"
-                | "workspace-device-start"
+                | "workspace-oauth-start"
                 | "account:login-start"
                 | "account:reauth"
                 | "account:import-current"
@@ -271,20 +271,20 @@ impl Core {
                 return Ok(V::Null);
             }
             #[cfg(windows)]
-            "workspace-device-start" => {
-                self.begin_login("", None, true, true)?;
+            "workspace-oauth-start" => {
+                self.begin_login("", None, true, false)?;
                 self.login.workspace = Some(id.to_owned());
                 return Ok(json!({"state":"starting"}));
             }
             #[cfg(windows)]
-            "workspace-device-status" | "workspace-device-cancel" => {
+            "workspace-oauth-status" | "workspace-oauth-cancel" => {
                 if self.login.workspace.as_deref() != Some(id) {
                     return Ok(json!({"state":"cancelled"}));
                 }
-                if op == "workspace-device-cancel" && self.login.busy() {
+                if op == "workspace-oauth-cancel" && self.login.busy() {
                     self.end_login("cancelled", "已取消登录。");
                 }
-                return self.login.workspace_progress(a[1] == true);
+                return self.login.workspace_progress();
             }
             "account:login-start" => {
                 return self.begin_login(id, None, a[1] == true, a[1] == "device")
