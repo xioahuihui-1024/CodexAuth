@@ -10,9 +10,12 @@ const strings = {
   tip:l("登录后点击「添加到 CapySwitch」，在右侧官方页面确认授权。","Select Add to CapySwitch after signing in and confirm on the official page."),
   authorize:l("添加到 CapySwitch","Add to CapySwitch"),verify:l("官方浏览器授权","Browser authorization"),
   stop:l("取消授权","Cancel authorization"),batch:l("批量导入账号","Import accounts"),
-  recipeDetail:l("粘贴账号，每行一个：email----password----totp_secret。已在 CapySwitch 中保存的账号只登录专属环境，不重复授权或切换登录；新账号会配置并通过官网 OAuth 加密导入。密码和 TOTP 密钥只保留在本次内存中。","Paste accounts, one per line: email----password----totp_secret. Accounts already saved in CapySwitch only sign into their dedicated profile, without reauthorizing or switching the active login. New accounts are configured and imported through official OAuth. Passwords and TOTP secrets stay in memory for this run only."),
+  recipeDetail:l("粘贴账号，每行一个：email----password----totp_secret。已在 CapySwitch 中保存的账号只登录专属环境，不重复授权或切换登录；新账号会配置并通过官网 OAuth 加密导入。开始执行时，密码和 TOTP 密钥会加密保存到本机，可在下方「已保存的登录凭据」中查看。","Paste accounts, one per line: email----password----totp_secret. Accounts already saved in CapySwitch only sign into their dedicated profile, without reauthorizing or switching the active login. New accounts are configured and imported through official OAuth. When a run starts, passwords and TOTP secrets are saved encrypted on this device and can be viewed under Saved sign-in credentials below."),
   recipeNote:l("每个账号会自动分配并保留一个专属浏览器环境（按邮箱命名），可在左侧重新打开，也可删除环境及网页数据。依次完成：密码 + TOTP 登录 → 开启设备代码登录 → 检查年龄与邮箱更换资格 → 官方授权导入。年龄验证若可用，需要本人完成；出现人机验证时请直接在右侧页面完成，脚本不会绕过。推理级别与 Persistent 模式是 Codex 桌面端全局设置，只需设置一次。","Each account gets its own saved browser profile, named by email. Reopen it from the left, or delete the profile together with its browsing data. Runs: password + TOTP sign-in → enable device code sign-in → check age and email-change eligibility → official authorization import. Age verification, when offered, must be completed by you. Complete any human verification directly on the right; the recipe does not bypass it. Reasoning levels and Persistent mode are global Codex desktop settings, applied once."),
   recipeRun:l("开始执行","Start"), recipeReport:l("执行结果","Results"), recipeDone:l("完成","Done"), recipeStop:l("停止自动任务","Stop automation"),
+  savedCredentials:l("已保存的登录凭据","Saved sign-in credentials"),
+  savedCredentialsNote:l("密码和 TOTP 密钥只保存在本机加密凭据库中（Windows DPAPI），不会写入公开仓库或日志。","Passwords and TOTP secrets are kept only in the encrypted local credential store (Windows DPAPI), not in public repositories or logs."),
+  noSavedCredentials:l("还没有保存的登录凭据。开始一次批量导入后会在这里出现。","No saved sign-in credentials yet. They appear here after a batch import starts."),
   limit:l("最多保留两个网页。较早的页面会关闭，请先保存草稿。","Only two pages stay open. Save drafts before switching."),
   back:l("后退","Back"), forward:l("前进","Forward"), reload:l("刷新","Reload"), home:l("主页","Home"),
 };
@@ -64,7 +67,11 @@ function renderList() {
     open.setAttribute("aria-pressed",String(current));
     const icon=document.createElement("span"), desc=document.createElement("div");
     icon.className="avatar";
-    icon.textContent=Array.from(p.name)[0]?.toUpperCase() || "·";
+    const avatar=document.createElement("img");
+    avatar.src="./assets/provider-codex.png";
+    avatar.alt="";
+    avatar.draggable=false;
+    icon.append(avatar);
     desc.className="desc";
     const name=document.createElement("b"), state=document.createElement("small");
     name.textContent=p.name;
@@ -345,6 +352,42 @@ function recipeProfilePlan(raw){
   const next=[...added,...profiles.map(profile=>touched.has(profile.name.trim().toLowerCase())?{...profile,archived:false}:profile)];
   return {previous,next,mapping};
 }
+async function loadSavedCredentials(){
+  const host=by("credentialList");
+  const data=await invoke("credentials-list");
+  host.replaceChildren();
+  const rows=Array.isArray(data.credentials)?data.credentials:[];
+  if(!rows.length){
+    const empty=document.createElement("p");
+    empty.className="credential-empty";
+    empty.textContent=strings.noSavedCredentials;
+    host.append(empty);
+    return;
+  }
+  for(const row of rows){
+    const entry=document.createElement("details");
+    entry.className="credential-entry";
+    const summary=document.createElement("summary");
+    summary.textContent=row.email||"";
+    entry.append(summary);
+    for(const [label,value] of [[l("密码","Password"),row.password],[l("TOTP 密钥","TOTP secret"),row.totpSecret]]){
+      const line=document.createElement("p");
+      const name=document.createElement("b");
+      name.textContent=label+"：";
+      const code=document.createElement("code");
+      code.textContent=value||l("未保存","Not saved");
+      line.append(name,code);
+      entry.append(line);
+    }
+    host.append(entry);
+  }
+}
+by("credentialPanel").addEventListener("toggle",()=>{
+  if(!by("credentialPanel").open) return;
+  loadSavedCredentials().catch(()=>{
+    by("credentialList").textContent=l("无法读取本机登录凭据。","Could not read saved sign-in credentials.");
+  });
+});
 function updateRecipeInputHint(){
   const count=recipeLineCount(by("recipeInput").value);
   by("recipeHint").textContent=count?l(`已输入 ${count} 行；开始时会检查格式。`,`${count} line(s) entered; the format is checked when you start.`):"";
@@ -363,6 +406,7 @@ async function openRecipeSetup(){
   by("notice").textContent="";
   by("recipeInput").value="";
   by("recipeHint").textContent="";
+  if(by("credentialPanel").open) loadSavedCredentials().catch(()=>{});
   by("recipeRun").disabled=false;
   by("recipeReportMessage").textContent="";
   by("recipeDesktop").textContent="";
@@ -376,6 +420,7 @@ function closeRecipeSetup(){
   by("recipePage").hidden=true;
   by("recipeReport").hidden=true;
   by("recipeSetup").hidden=false;
+  if(by("credentialPanel").open) loadSavedCredentials().catch(()=>{});
   by("recipeHint").textContent="";
   if(active.id) invoke("uncover").catch(()=>{});
   by("welcome").hidden=!!active.id;
@@ -560,6 +605,7 @@ function closeRecipeReport(){
   by("recipePage").hidden=true;
   by("recipeReport").hidden=true;
   by("recipeSetup").hidden=false;
+  if(by("credentialPanel").open) loadSavedCredentials().catch(()=>{});
   by("recipeDesktop").textContent="";
   by("recipeResults").replaceChildren();
   active={live:[]};

@@ -11,6 +11,12 @@ async function test() {
     window.__TAURI_INTERNALS__={invoke:async (_, {op,args})=>{
       if(op!=="workspace:action") throw Error("Unexpected command");
       const [action,id,profileMap]=args;
+      if(action==="credentials-list"){
+        return {credentials:[
+          {email:"first@example.com",password:"stored-pass-1",totpSecret:"JBSWY3DPEHPK3PXP"},
+          {email:"second@example.com",password:"stored-pass-2",totpSecret:"GEZDGNBVGY3TQOJQ"}
+        ]};
+      }
       if(action==="recipe-start"){
         window.__lastRecipeRaw=id;
         window.__lastRecipeProfiles=profileMap;
@@ -121,6 +127,12 @@ async function test() {
     await page.click("#batch");
     await page.waitForSelector("#recipePage",{state:"visible"});
     assert.equal(await page.locator("#recipeSetup").isVisible(),true);
+    await page.click("#credentialPanel summary");
+    await page.waitForSelector(".credential-entry");
+    await page.locator(".credential-entry summary").first().click();
+    await page.locator(".credential-entry summary").nth(1).click();
+    const savedCredentialView=await page.innerText("#credentialList");
+    for(const text of ["first@example.com","second@example.com","stored-pass-1","stored-pass-2","JBSWY3DPEHPK3PXP"]) assert.ok(savedCredentialView.includes(text),text);
     await page.fill("#recipeInput","INVALID");
     await page.click("#recipeRun");
     await page.waitForFunction(()=>document.querySelector("#recipeHint").textContent.includes("格式错误"));

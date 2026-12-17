@@ -31,7 +31,7 @@ In the Windows browser workspace, open **Import accounts** and paste one `email-
 
 Expanding an account card shows **Open browser profile**. It opens the profile matching the account email directly, or creates the named profile first when none exists yet. Each account can keep a single profile.
 
-Passwords and TOTP secrets stay in process memory for this run only. They are not written to `localStorage`, results or logs. Age verification is handled by Persona and requires the account holder to complete a live selfie and/or government ID; the recipe only reports availability. Available reasoning levels and Persistent mode are machine-global Codex desktop preferences, applied once rather than per account. Email change is checked for eligibility only. See [workspace automation](docs/workspace-automation.md) for the flow, limits and verification (Chinese).
+When a batch starts, passwords and TOTP secrets are saved to a local encrypted credential store (`%APPDATA%\coding-auth\workspace-credentials.dpapi`, protected by Windows DPAPI). They are not written to public repositories or logs. **Saved sign-in credentials** on the Import accounts page expands to show each account's password and TOTP secret and persists across restarts; update the record after an email change or 2FA rotation. Age verification is handled by Persona and requires the account holder to complete a live selfie and/or government ID; the recipe only reports availability. Available reasoning levels and Persistent mode are machine-global Codex desktop preferences, applied once rather than per account. Email change is checked for eligibility only. See [workspace automation](docs/workspace-automation.md) for the flow, limits and verification (Chinese).
 
 ## Account storage and transfers
 

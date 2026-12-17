@@ -53,6 +53,11 @@
         <textarea id="recipeInput" rows="7" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" maxlength="32768" aria-label="Accounts" placeholder="name@example.com----password----BASE32TOTPSECRET"></textarea>
         <div id="recipeHint" role="status"></div>
         <p class="recipe-note" data-t="recipeNote"></p>
+        <details id="credentialPanel" class="credential-panel">
+          <summary data-t="savedCredentials"></summary>
+          <p class="credential-note" data-t="savedCredentialsNote"></p>
+          <div id="credentialList"></div>
+        </details>
         <div class="row"><button id="recipeDismiss" data-t="cancel"></button><button class="primary" id="recipeRun" data-t="recipeRun"></button></div>
       </div>
       <div id="recipeReport" hidden>

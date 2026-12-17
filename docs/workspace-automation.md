@@ -38,7 +38,7 @@
 
 ## 安全边界与已知限制
 
-- 密码和 TOTP 密钥只保存在本次进程内存。前端不把它们写入 `localStorage`、DOM 持久内容或结果；状态与结果只包含邮箱、阶段和配置结果。每段账号完成后清空队列/当前账号，账号字段和最后拼装的脚本使用 `Zeroizing<String>` 在释放时覆盖。浏览器进程、IPC 和 JS 引擎必须持有的临时副本无法逐个擦除，会随页面销毁而释放。
+- 批量导入开始执行时，密码和 TOTP 密钥会通过 Windows DPAPI 加密保存到 `%APPDATA%\coding-auth\workspace-credentials.dpapi`，重启后仍保留。批量导入页的「已保存的登录凭据」可展开查看每个账号当前的密码和 TOTP 密钥；换绑邮箱或轮换 2FA 后需要更新对应记录。凭据不写入工作区 `localStorage`、公开仓库或日志；结果状态仍只包含邮箱、阶段和配置结果。每段账号完成后清空队列/当前账号，账号字段和最后拼装的脚本使用 `Zeroizing<String>` 在释放时覆盖。浏览器进程、IPC 和 JS 引擎持有的临时副本会随页面销毁而释放。
 - 不接收用户自定义的任意 JavaScript；只嵌入随应用一起编译的固定剧本。远程页面拿不到 Tauri 初始化脚本、IPC、文件系统或账号库。
 - 不尝试绕过 CAPTCHA、Cloudflare 或其他风控。识别到整页挑战会暂停页面操作并提示用户在右侧可见页面完成；180 秒仍未通过则停止该账号。嵌在表单中的人机验证控件也由用户在右侧完成，脚本只会在冷却后重试提交，不会绕过验证。
 - 不用短信/邮箱验证码冒充 TOTP。若页面显示发送到邮箱的验证码，剧本返回 `email_otp` 并结束该账号，避免把 TOTP 码填进去。
@@ -57,7 +57,7 @@ cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D w
 ```
 
 - `scripts/validate-recipe.js` 用 Playwright 路由拦截在 `chatgpt.com` / `auth.openai.com` 的隔离模拟页面上验证：入口点击、邮箱、密码回退、TOTP 闸门与「如何找到验证码」帮助层、邮箱验证码不误填、人机验证停止、配置 API 请求头/路径、OAuth 账户选择与 Continue、以及错误邮箱拒绝。
-- `scripts/validate-workspace.js` 用模拟 Tauri 桥验证输入校验错误、统一的批量入口、按邮箱一对一创建/复用环境、队列进度、结果卡片（含已保存账号的仅登录环境提示）、成功/失败统计、停止流程、解锁界面、环境删除，以及密码和 TOTP 密钥不进入 `localStorage`。
+- `scripts/validate-workspace.js` 用模拟 Tauri 桥验证输入校验错误、统一的批量入口、按邮箱一对一创建/复用环境、队列进度、结果卡片（含已保存账号的仅登录环境提示）、成功/失败统计、停止流程、解锁界面、环境删除、已保存凭据查看，以及密码和 TOTP 密钥不进入 `localStorage`。单元测试另行验证 DPAPI 加密凭据文件、合并更新和重复读取。
 - 单元测试覆盖账号解析、拒绝错误但不回显秘密、RFC 6238 向量、偏好补齐、保留其他配置和无效文件不写入。
 - 未完成真实 ChatGPT 账号的浏览器登录、真实设备代码开关和真实 OAuth 导入端到端验证；这些步骤依赖账号、网络与 OpenAI 当前页面。
 - 本次最终检查结果：`npm run lint`、`npm run test:ui` 通过；`cargo test` 95 个单元测试和 1 个集成测试通过、2 个需外部环境的测试忽略（本机临时目录需指向可写目录运行）。`npm run smoke:tauri` 在当前桌面会话中报窗口/托盘操作失败，未计为通过，也不代表自动登录已通过系统 WebView 实测。

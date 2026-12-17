@@ -51,7 +51,7 @@
 - `engine.rs` 在独立线程上串行处理账号写入和后台任务。账号与凭据由 `auth.rs`、`store.rs`、`login.rs` 和 `portable.rs` 处理。`switching.rs` 和 `projects.rs` 负责切换事务和本机项目列表。
 - `quota.rs`、`online.rs` 和 `schedule.rs` 负责额度与续期。`recovery.rs` 处理倒计时和恢复记录，`history.rs` 与 `windows_bridge.rs` 分别对接两端的 Codex 桌面版。续任务前记录发送状态，未确认的消息不会自动重发。`reset.rs` 仅在 Windows 启用重置卡消费。
 - Windows 上通过 WinRT 读取当前用户的应用包，通过 Win32 枚举进程、校验进程身份和启动 Codex。`win_process.rs` 负责判断进程归属，`win_client.rs` 负责调用系统接口。自动切换遇到独立 CLI 会停止。手动确认后也要复核进程路径和创建时间。
-- Windows 工作区的「批量导入账号」按邮箱创建或复用专属浏览器环境，使用随应用编译的固定剧本完成密码/TOTP 登录；已保存在 CapySwitch 的账号仅保留环境登录，新账号再检查设置并通过官方 OAuth 导入。环境可在左侧重新打开，也可删除列表记录和网页数据；账号卡片详情的「打开浏览器环境」会按邮箱直接进入环境，没有环境时先创建。凭据不落盘，年龄验证不自动提交，Codex 桌面端的推理级别与 Persistent 模式作为全局偏好只检查一次。设计边界、验证命令和已知限制见 [workspace-automation.md](workspace-automation.md)。
+- Windows 工作区的「批量导入账号」按邮箱创建或复用专属浏览器环境，使用随应用编译的固定剧本完成密码/TOTP 登录；已保存在 CapySwitch 的账号仅保留环境登录，新账号再检查设置并通过官方 OAuth 导入。环境可在左侧重新打开，也可删除列表记录和网页数据；账号卡片详情的「打开浏览器环境」会按邮箱直接进入环境，没有环境时先创建。批量导入开始时会通过 Windows DPAPI 将密码和 TOTP 密钥加密保存到本机 `workspace-credentials.dpapi`，可在工作区设置页的「已保存的登录凭据」查看。年龄验证不自动提交，Codex 桌面端的推理级别与 Persistent 模式作为全局偏好只检查一次。设计边界、验证命令和已知限制见 [workspace-automation.md](workspace-automation.md)。
 - 旧版凭据兼容测试使用 `src-tauri/fixtures/legacy-v1.json`，内容为旧版生成的合成迁移文件和 macOS v10 密文。Windows DPAPI 依赖当前用户，使用本机加解密往返测试。运行原生测试无需 Node.js。
 - 界面交互测试使用模拟数据。发布前还需在对应操作系统上验证实际登录、权限提示、托盘操作、网络错误、客户端重启和自动恢复。请用专用测试账号进行会改变登录状态或消耗额度的检查。
 

@@ -169,7 +169,7 @@ pub fn valid(a: &V) -> bool {
                         })
                 })
         }
-        Some("recipe-status" | "recipe-stop") => args.len() == 1,
+        Some("recipe-status" | "recipe-stop" | "credentials-list") => args.len() == 1,
         Some(
             "cover" | "uncover" | "home" | "back" | "forward" | "reload" | "resize" | "status"
             | "pause",
@@ -533,6 +533,11 @@ pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
         Some("recipe-start") => return recipe_start(w, a[1].as_str().unwrap(), &a[2]).await,
         Some("recipe-status") => return recipe_status(w).await,
         Some("recipe-stop") => return recipe_stop(),
+        Some("credentials-list") => {
+            return Ok(json!({
+                "credentials": load_credentials_file(&credential_file_path(w))?,
+            }));
+        }
         _ => {}
     }
     if matches!(
@@ -810,6 +815,78 @@ fn saved_account_emails(state: &V) -> HashSet<String> {
         .collect()
 }
 
+fn credential_file_path(w: &WebviewWindow) -> std::path::PathBuf {
+    w.state::<crate::desktop::Shell>()
+        .root
+        .join("workspace-credentials.dpapi")
+}
+
+fn load_credentials_file(path: &Path) -> Result<Vec<V>> {
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let text = std::fs::read_to_string(path)?;
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let vault = crate::crypto::Vault::open(false)?;
+    let raw = vault.unprotect(&text)?;
+    serde_json::from_str(&raw).map_err(|_| Fail::from("本机登录凭据文件格式无效。"))
+}
+
+fn save_credentials_file(path: &Path, rows: &[V]) -> Result<()> {
+    let vault = crate::crypto::Vault::open(false)?;
+    let sealed = vault.protect(&serde_json::to_string(rows)?)?;
+    let temp = path.with_extension("dpapi.tmp");
+    std::fs::write(&temp, sealed)?;
+    std::fs::rename(&temp, path)?;
+    Ok(())
+}
+
+fn merge_credentials(rows: &mut Vec<V>, accounts: &[crate::workspace_recipe::Account], now: u64) {
+    for account in accounts {
+        let mut entry = json!({
+            "email": account.email.as_str(),
+            "password": account.password.as_str(),
+            "totpSecret": account.totp_secret.as_str(),
+            "updatedAt": now,
+        });
+        if let Some(existing) = rows.iter_mut().find(|row| {
+            row["email"]
+                .as_str()
+                .is_some_and(|email| email.eq_ignore_ascii_case(&account.email))
+        }) {
+            if let Some(created) = existing.get("createdAt").cloned() {
+                entry["createdAt"] = created;
+            }
+            *existing = entry;
+        } else {
+            entry["createdAt"] = json!(now);
+            rows.push(entry);
+        }
+    }
+    rows.sort_by(|a, b| {
+        a["email"]
+            .as_str()
+            .unwrap_or("")
+            .cmp(b["email"].as_str().unwrap_or(""))
+    });
+}
+
+fn remember_credentials(
+    w: &WebviewWindow,
+    accounts: &[crate::workspace_recipe::Account],
+) -> Result<()> {
+    let path = credential_file_path(w);
+    let mut rows = load_credentials_file(&path)?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or(0);
+    merge_credentials(&mut rows, accounts, now);
+    save_credentials_file(&path, &rows)
+}
+
 async fn recipe_start(w: &WebviewWindow, input: &str, profiles: &V) -> Result<V> {
     let accounts = crate::workspace_recipe::parse_accounts(input)
         .map_err(|error| Fail::from(error.as_str()))?;
@@ -846,6 +923,7 @@ async fn recipe_start(w: &WebviewWindow, input: &str, profiles: &V) -> Result<V>
         .await
         .map_err(|_| Fail::from("无法读取已保存的账号列表，请稍后重试。"))?;
     let existing_accounts = saved_account_emails(&saved);
+    remember_credentials(w, &accounts)?;
     let home = w.state::<crate::desktop::Shell>().home.clone();
     let desktop =
         match crate::workspace_recipe::ensure_desktop_preferences(&home.join("config.toml")) {
@@ -1609,6 +1687,40 @@ mod tests {
         }
     }
     #[test]
+    fn credentials_are_encrypted_and_merged_locally() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace-credentials.dpapi");
+        let original = vec![json!({
+            "email": "keep@example.com",
+            "password": "keep-password",
+            "totpSecret": "KEEPSECRET",
+            "createdAt": 1,
+            "updatedAt": 1,
+        })];
+        save_credentials_file(&path, &original).unwrap();
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains("keep-password"));
+        assert!(!raw.contains("KEEPSECRET"));
+        let mut rows = load_credentials_file(&path).unwrap();
+        let accounts = vec![crate::workspace_recipe::Account {
+            email: "keep@example.com".into(),
+            password: zeroize::Zeroizing::new("new-password".into()),
+            totp_secret: zeroize::Zeroizing::new("NEWSECRET".into()),
+        }];
+        merge_credentials(&mut rows, &accounts, 99);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["password"], "new-password");
+        assert_eq!(rows[0]["totpSecret"], "NEWSECRET");
+        assert_eq!(rows[0]["createdAt"], 1);
+        assert_eq!(rows[0]["updatedAt"], 99);
+        save_credentials_file(&path, &rows).unwrap();
+        assert_eq!(
+            load_credentials_file(&path).unwrap()[0]["totpSecret"],
+            "NEWSECRET"
+        );
+    }
+
+    #[test]
     fn saved_account_emails_matches_existing_accounts() {
         let state = json!({
             "accounts": [
@@ -1648,6 +1760,7 @@ mod tests {
         ])));
         assert!(valid(&json!(["recipe-status"])));
         assert!(valid(&json!(["recipe-stop"])));
+        assert!(valid(&json!(["credentials-list"])));
         for a in [
             json!(["open", "../other"]),
             json!(["open", HOME]),
@@ -1664,6 +1777,7 @@ mod tests {
             json!(["recipe-start", "a@example.com----pw----JBSWY3DPEHPK3PXP", [{"email":"a@example.com","id":"bad"}]]),
             json!(["recipe-status", 1]),
             json!(["recipe-stop", "now"]),
+            json!(["credentials-list", "extra"]),
             json!([]),
         ] {
             assert!(!valid(&a));
