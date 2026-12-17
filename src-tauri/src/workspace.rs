@@ -1137,6 +1137,11 @@ async fn recipe_login(w: &WebviewWindow) -> Result<()> {
                 run.last_action = Some(now);
                 run.message = "已选择验证器应用，等待输入动态验证码…".into();
             }
+            "help_dismissed" => {
+                run.last_action = Some(now);
+                run.message = "已关闭验证码帮助，继续登录…".into();
+                run.deadline = now + Duration::from_secs(90);
+            }
             "login_clicked" => {
                 run.last_action = Some(now);
                 run.message = "正在打开登录页面…".into();
@@ -1399,6 +1404,11 @@ async fn recipe_authorize(w: &WebviewWindow) -> Result<()> {
             "verification_choice" | "login_clicked" => {
                 run.last_action = Some(now);
                 run.message = "正在完成官方授权验证…".into();
+            }
+            "help_dismissed" => {
+                run.last_action = Some(now);
+                run.message = "已关闭验证码帮助，继续授权验证…".into();
+                run.deadline = now + Duration::from_secs(90);
             }
             "challenge" => {
                 run.challenge_since = Some(now);

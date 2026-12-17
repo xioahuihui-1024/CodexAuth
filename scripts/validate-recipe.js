@@ -36,9 +36,14 @@ function pageHtml(pathname) {
       <button type="submit">Continue</button></form>`;
   }
   if (pathname === "/login/totp") {
-    return `<!doctype html><title>Two-factor authentication</title><p>Enter the 6-digit code from your authenticator app.</p>
+    return `<!doctype html><meta charset="utf-8"><title>Two-factor authentication</title><p>Enter the 6-digit code from your authenticator app.</p>
+      <dialog id="help-dialog" open><h2>如何找到验证码</h2><p>在身份验证器应用中查找 ChatGPT 或 OpenAI。</p>
+        <button type="button" onclick="this.closest('dialog').removeAttribute('open')">知道了</button>
+        <a href="#">还是找不到吗？</a>
+      </dialog>
       <form onsubmit="event.preventDefault();const v=this.code.value;localStorage.setItem('totpSeen',v);if(v==='123456'){document.cookie='logged_in=1; path=/';location.href='/home'}else{document.body.append('Incorrect code')}">
       <input autocomplete="one-time-code" name="code" inputmode="numeric" maxlength="6">
+      <button type="button" id="help-button" onclick="document.querySelector('#help-dialog').showModal()">How to find a verification code?</button>
       <button type="submit">Verify</button></form>`;
   }
   if (pathname === "/home") return `<!doctype html><title>ChatGPT</title><div>What can I help with?</div>`;
@@ -137,6 +142,9 @@ async function test() {
     await page.waitForURL("**/login/password");
     assert.equal((await call(page, login)).event, "password_submitted");
     await page.waitForURL("**/login/totp");
+    assert.equal(await page.locator("#help-dialog").isVisible(), true);
+    assert.equal((await call(page, { ...login, afterPassword: true })).event, "help_dismissed");
+    assert.equal(await page.locator("#help-dialog").isVisible(), false);
     assert.equal(await page.locator('input[name="code"]').inputValue(), "");
     assert.equal((await call(page, { ...login, afterPassword: true, totp: "" })).event, "totp_wait");
     assert.equal(await page.locator('input[name="code"]').inputValue(), "");

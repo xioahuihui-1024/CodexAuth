@@ -46,7 +46,7 @@ function (p) {
     const submitButton = scope => {
       if (!scope || !scope.querySelectorAll) return null;
       const buttons = Array.from(scope.querySelectorAll('button,input[type="submit"],input[type="button"],[role="button"]')).filter(usable);
-      const bad = /google|apple|microsoft|facebook|github|passkey|single sign|sso|phone|meta|sign ?up|create (account|a password)|register|forgot|reset|show|hide|cancel|back|close|register|注册|取消|返回|关闭|忘记|重置|显示|隐藏/i;
+      const bad = /google|apple|microsoft|facebook|github|passkey|single sign|sso|phone|meta|sign ?up|create (account|a password)|register|forgot|reset|show|hide|cancel|back|close|register|注册|取消|返回|关闭|忘记|重置|显示|隐藏|how (?:to|do)|can'?t find|no code|trouble|need help|learn more|what is|why|doesn.?t|如何|怎么|找不到|帮助|了解|为什么|什么是|没有收到/i;
       const wanted = /continue|next|log ?in|sign ?in|submit|verify|confirm|done|继续|下一步|登录|验证|确认|完成/i;
       const text = el => label(el).toLowerCase();
       const explicit = buttons.find(el => {
@@ -55,6 +55,15 @@ function (p) {
       });
       if (explicit) return explicit;
       return buttons.find(el => wanted.test(text(el)) && !bad.test(text(el))) || null;
+    };
+    const dismissHelp = () => {
+      const modal = Array.from(document.querySelectorAll('[role="dialog"],dialog,[aria-modal="true"]')).find(visible);
+      if (!modal) return false;
+      const buttons = Array.from(modal.querySelectorAll('button,[role="button"],a[href]')).filter(usable);
+      const target = buttons.find(el => /^(知道了|知道了|明白了|好的|关闭|got it|i got it|ok|okay|close|dismiss)$/i.test(label(el)));
+      if (!target) return false;
+      click(target);
+      return true;
     };
 
     const emailInput = inputs => inputs.find(el => {
@@ -242,6 +251,7 @@ function (p) {
       const body = bodyText();
       const inputs = editableInputs();
       if (isChallenge()) return { event: "challenge" };
+      if (dismissHelp()) return { event: "help_dismissed" };
       const handled = handleCredentials(p, body, inputs);
       if (handled) return handled;
       if (location.hostname === "auth.openai.com" && /oauth|authorize|consent/i.test(location.pathname + location.search)) {
@@ -260,6 +270,7 @@ function (p) {
       if (error) return { event: "rejected", detail: error };
     }
     if (isChallenge()) return { event: "challenge" };
+    if (dismissHelp()) return { event: "help_dismissed" };
     const handled = handleCredentials(p, body, inputs);
     if (handled) return handled;
     if (location.hostname === "chatgpt.com") {
