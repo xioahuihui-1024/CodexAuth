@@ -428,9 +428,10 @@ fn valid(op: &str, a: &V) -> bool {
         }),
         "account:update" => {
             a[0].is_string()
-                && a[1]
-                    .as_object()
-                    .is_some_and(|p| p.len() == 1 && a[1]["displayName"].is_string())
+                && a[1].as_object().is_some_and(|p| {
+                    p.len() == 1
+                        && (a[1]["displayName"].is_string() || a[1]["disabled"].is_boolean())
+                })
         }
         "account:reorder" => a[0].as_array().is_some_and(|p| p.iter().all(V::is_string)),
         "account:delete" | "account:reauth" => a[0].is_string() && a[1].is_boolean(),

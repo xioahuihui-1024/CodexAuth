@@ -55,14 +55,15 @@ impl Engine {
                 | "account:import-codexauth"
                 | "codex:restart"
                 | "recovery-countdown:cancel"
-        ) || (op == "settings:update"
-            && [
-                "autoSwitchOnLimit",
-                "autoResetOnWeeklyLimit",
-                "restartAfterSwitch",
-            ]
-            .iter()
-            .any(|key| args[0].get(*key).is_some()))
+        ) || (op == "account:update" && args[1]["disabled"] == true)
+            || (op == "settings:update"
+                && [
+                    "autoSwitchOnLimit",
+                    "autoResetOnWeeklyLimit",
+                    "restartAfterSwitch",
+                ]
+                .iter()
+                .any(|key| args[0].get(*key).is_some()))
         {
             self.1.fetch_add(1, Ordering::SeqCst);
         }
@@ -336,7 +337,22 @@ impl Core {
             "account:update" => {
                 let i = self.store.pos(id)?;
                 let name = text(&a[1]["displayName"]).trim();
-                if !name.is_empty() {
+                if let Some(disabled) = a[1]["disabled"].as_bool() {
+                    if disabled
+                        && self
+                            .store
+                            .current()
+                            .is_ok_and(|a| a.key() == key(&self.store.rows()[i]["identity"]))
+                    {
+                        return Err("请先切换到其他账号，再禁用当前账号。".into());
+                    }
+                    self.store.edit(|idx| {
+                        idx["accounts"][i]["disabled"] = json!(disabled);
+                        idx["accounts"][i]["updatedAt"] = now();
+                        Ok(())
+                    })?;
+                    self.schedule.forget(id);
+                } else if !name.is_empty() {
                     self.store.edit(|idx| {
                         idx["accounts"][i]["displayName"] = json!(name);
                         idx["accounts"][i]["updatedAt"] = now();

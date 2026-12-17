@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>CapySwitch · ChatGPT</title>
   <link rel="stylesheet" href="./workspace.css">
   <script type="module" src="./workspace.mjs"></script>
@@ -11,8 +11,10 @@
 <body>
   <aside>
     <header><img src="./assets/codex-monochrome.svg" width="32" alt="">CapySwitch</header>
+    <div class="profile-tools">
     <button id="add"><span>＋</span> <b data-t="add"></b></button>
     <button id="batch" data-t="batch"></button>
+    </div>
     <input type="search" id="find" autocomplete="off">
     <div class="label"><b data-t="profiles"></b><span id="count"></span></div>
     <nav id="list"></nav>
@@ -29,13 +31,18 @@
     <section id="recipeStatus" hidden>
       <b data-t="batch"></b>
       <div id="recipeProgress" role="status"></div>
+      <div id="phoneChoice" hidden>
+        <button id="phoneSkip"></button>
+        <button id="phoneContinue"></button>
+        <button id="phoneRetry"></button>
+      </div>
       <div id="recipeSummary"></div>
       <div id="recipeFailed" role="alert" hidden></div>
       <button id="recipeStop"></button>
     </section>
     <div id="notice" role="status"></div>
     <button id="archives" class="quiet"></button>
-    <footer><strong id="live"></strong><span data-t="limit"></span></footer>
+    <footer><strong id="live"></strong><span id="limitHint" tabindex="0"></span></footer>
   </aside>
   <main>
     <section class="bar">
@@ -70,6 +77,11 @@
       </div>
     </section>
     <section id="welcome">
+      <div id="directory" hidden>
+        <div class="directory-head"><h1 id="directoryTitle"></h1><span id="directoryCount"></span></div>
+        <div id="profileGrid"></div>
+        <p id="noProfiles" hidden></p>
+      </div>
       <div class="intro">
         <div class="tiles" aria-hidden="true"><i></i><i></i><i></i></div>
         <div class="eyebrow">CAPYSWITCH  /  WEBVIEW2</div>

@@ -555,7 +555,7 @@ async function run() {
       ];
       await f.notify({scope:'accounts'});
       const card = document.querySelector('[data-account-id=earlier]');
-      const result = [card.querySelector('.queue-rank').textContent, card.style.order,
+      const result = [card.querySelector('.queue-rank') === null, card.style.order,
         document.querySelector('.pace-summary span').textContent.includes('用尽'),
         document.querySelector('#accountList').classList.contains('dense-list')];
       const input = document.querySelector('.account-filter');
@@ -565,13 +565,12 @@ async function run() {
       input.value = '';
       input.dispatchEvent(new Event('input'));
       const sort = document.querySelector('.queue-order');
-      sort.click();
-      result.push(card.style.order);
-      sort.click();
+      result.push(sort === null, getComputedStyle(card.querySelector('[data-window=session] .quota-track')).display,
+        getComputedStyle(card.querySelector('[data-window=weekly] .quota-track')).display !== 'none');
       f.snapshot.accounts = original;
       await f.notify({scope:'accounts'});
       return result;
-    })()`), ["#1","1",true,true,1,""]);
+    })()`), [true,"",true,true,1,true,"none",true]);
     for (const width of [860, 900, 1040]) {
       await page.setViewportSize({width: width, height: 720}); await settle();
       assert.equal(await evaluate("document.documentElement.scrollWidth > window.innerWidth"), false, `horizontal overflow at ${width}`);
@@ -615,6 +614,20 @@ async function run() {
     assert.match(await evaluate("document.querySelector('[data-account-id=backup] .account-quota-preview').textContent"), /剩余 75%/, "deferred quota renders on menu close");
     await evaluate("panelFixture.notify({scope: 'quota'})"); await settle();
     assert.equal(await evaluate("document.activeElement.classList.contains('account-more')"), true, "background refresh preserves account button focus");
+    await click('[data-account-id="current"] .account-more');
+    assert.ok(await page.locator('#toggleDisabledBtn').isDisabled());
+    await page.keyboard.press("Escape");
+    await click('[data-account-id="backup"] .account-more');
+    await click('#toggleDisabledBtn');
+    await click('#confirmOk');
+    await settle();
+    await click('.account-groups [data-group=disabled]');
+    assert.equal(await page.locator('#accountList .account-card:visible').count(),1);
+    assert.equal(await page.innerText('[data-account-id="backup"] .account-action.primary'),"启用账号");
+    await click('[data-account-id="backup"] .account-action.primary');
+    await settle();
+    await click('.account-groups [data-group=all]');
+    assert.equal(await page.innerText('[data-account-id="backup"] .account-action.primary'),"切换");
     await click('[data-account-id="backup"] .account-action.primary');
     assert.deepEqual(await evaluate("panelFixture.calls.find(call => call[0] === 'switch')"), ["switch", "backup", { restartCodex: true }]);
     await evaluate("panelFixture.cancelSwitch = true; document.querySelector('#toast').classList.remove('show')");

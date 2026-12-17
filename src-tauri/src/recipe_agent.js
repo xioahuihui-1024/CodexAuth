@@ -129,13 +129,33 @@ function (p) {
       } catch { return false; }
     };
     const isAuthHost = () => location.hostname === "chatgpt.com" || location.hostname === "auth.openai.com";
+    // Keep only a small raster thumbnail. Never send a signed image URL to the host.
+    async function thumbnail(user) {
+      const profile = document.querySelector('[data-testid="accounts-profile-button"] img, [data-testid="profile-button"] img, img[alt="Profile image"]');
+      const source = user.image || user.picture || profile?.currentSrc;
+      if (!source) return null;
+      try {
+        const url = new URL(source, location.href);
+        if (!(url.protocol === "https:" && /(^|\.)(chatgpt\.com|openai\.com|oaistatic\.com|oaiusercontent\.com|googleusercontent\.com|gravatar\.com)$/.test(url.hostname))) return null;
+        const image = new Image();
+        image.crossOrigin = "anonymous";
+        image.referrerPolicy = "no-referrer";
+        image.src = url.href;
+        await Promise.race([image.decode(), new Promise(resolve => setTimeout(resolve, 1500))]);
+        if (!image.naturalWidth) return null;
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 48;
+        canvas.getContext("2d").drawImage(image, 0, 0, 48, 48);
+        return canvas.toDataURL();
+      } catch { return null; }
+    }
     const sessionOutcome = () => {
       if (G.session && Date.now() - G.session.at < 2000) {
         if (!G.session.ok) return { done: true, event: null };
         if (G.session.email && G.session.email !== String(p.email || "").toLowerCase()) {
           return { done: true, event: "wrong_account", email: G.session.email };
         }
-        return { done: true, event: "logged_in" };
+        return { done: true, event: "logged_in", avatar: G.session.avatar };
       }
       if (!G.sessionPending) {
         G.sessionPending = true;
@@ -148,6 +168,7 @@ function (p) {
             G.session = {
               ok: !!(response.ok && user && (user.id || user.email)),
               email: user && user.email ? String(user.email).toLowerCase() : "",
+              avatar: response.ok && user ? await thumbnail(user) : null,
               at: Date.now()
             };
           })
@@ -242,7 +263,20 @@ function (p) {
       return options[0] || null;
     };
 
-    if (p.mode === "configure") {
+    if (p.mode === "avatar") {
+      if (location.origin !== "https://chatgpt.com") return {};
+      if (!G.avatarPending && (!G.avatarAt || Date.now() - G.avatarAt > 60000)) {
+        G.avatarPending = true;
+        fetch("/api/auth/session", { credentials: "include", cache: "no-store" })
+          .then(response => response.ok ? response.json() : null)
+          .then(async data => { G.avatar = data?.user ? await thumbnail(data.user) : null; })
+          .catch(() => { G.avatar = null; })
+          .finally(() => { G.avatarAt = Date.now(); G.avatarPending = false; });
+      }
+      return { avatar: G.avatar };
+    }
+
+    if (p.mode === "configure" || p.mode === "phone") {
       if (G.cfg && G.cfg.nonce === p.nonce) {
         if (G.cfg.done) return { event: "config_done", result: G.cfg.result };
         return { event: "wait", reason: "config_wait" };
@@ -296,7 +330,7 @@ function (p) {
     if (location.hostname === "chatgpt.com") {
       const outcome = sessionOutcome();
       if (!outcome.done) return { event: "wait", reason: "checking_session" };
-      if (outcome.event) return { event: outcome.event, email: outcome.email };
+      if (outcome.event) return { event: outcome.event, email: outcome.email, avatar: outcome.avatar };
       const link = loginLink();
       if (link) { click(link); return { event: "login_clicked" }; }
     }
@@ -354,6 +388,17 @@ function (p) {
         return { ok: false, status: 0, data: null, error: "network" };
       }
     };
+    const meResponse = await call("GET", "/me");
+    const number = meResponse.data?.phone_number;
+    const known = meResponse.ok && (number === null || typeof number === "string") &&
+      (!meResponse.data?.email || String(meResponse.data.email).toLowerCase() === email);
+    const phone = {
+      ok: known,
+      bound: known && !!number?.trim(),
+      http: meResponse.status,
+      error: known ? "" : "unknown"
+    };
+    if (p.mode === "phone") return { ok: true, email, phone };
     const ageResponse = await call("GET", "/settings/is_adult");
     const ageData = ageResponse.data || {};
     const ageStatus = String(ageData.age_status || ageData.ageStatus || ageData.status || "");
@@ -372,14 +417,6 @@ function (p) {
       enabled: deviceResponse.ok,
       http: deviceResponse.status,
       error: deviceResponse.error
-    };
-    const meResponse = await call("GET", "/me");
-    const meData = meResponse.data || {};
-    const phone = {
-      ok: meResponse.ok,
-      bound: meResponse.ok && typeof meData.phone_number === "string" && meData.phone_number.length > 0,
-      http: meResponse.status,
-      error: meResponse.error
     };
     const changeResponse = await call("GET", "/accounts/change_email/eligibility");
     const changeData = changeResponse.data || {};

@@ -82,6 +82,20 @@ export function wireAccountActions({ render, refresh }) {
     });
   }
 
+  const toggleDisabled = document.querySelector("#toggleDisabledBtn");
+  async function setDisabled(account, button) {
+    const disabled = !account.disabled;
+    if (disabled && account.isActive) return showToast(t("请先切换到其他账号，再禁用当前账号。"));
+    if (disabled && !await confirmAccount("禁用账号", t("禁用 {0} 后将暂停额度刷新和账号切换。保留本地数据，可在「已禁用」中恢复。", account.displayName), "禁用账号")) return;
+    await withAction(button, t("保存中"), async () => {
+      const snapshot = await api.updateAccount(account.id, { disabled });
+      render(snapshot);
+      showToast(disabled ? t("已禁用账号") : t("已启用账号"));
+    });
+    if (state.snapshot) renderAccounts(state.snapshot);
+  }
+  toggleDisabled.onclick = () => withMenuAccount(account => setDisabled(account, toggleDisabled));
+
   async function renameAccount(account) {
     state.pendingRename = account;
     els.renameDialog.returnValue = "";
@@ -142,10 +156,14 @@ export function wireAccountActions({ render, refresh }) {
       case "more":
         state.menuAccountId = id;
         els.accountDetailsBtn.textContent = state.expandedAccountId === id ? t("收起详情") : t("查看详情");
-        els.reauthAccountBtn.hidden = account.needsReauth;
+        els.reauthAccountBtn.hidden = Boolean(account.needsReauth || account.disabled);
+        toggleDisabled.textContent = account.disabled ? t("启用账号") : t("禁用账号");
+        toggleDisabled.disabled = Boolean(account.isActive && !account.disabled);
+        toggleDisabled.title = toggleDisabled.disabled ? t("请先切换到其他账号，再禁用当前账号。") : "";
         break;
       case "primary":
-        if (account.needsReauth) reauthAccount(account, button);
+        if (account.disabled) setDisabled(account, button);
+        else if (account.needsReauth) reauthAccount(account, button);
         else if (!account.isActive) switchToAccount(account, button);
         break;
       case "refresh":

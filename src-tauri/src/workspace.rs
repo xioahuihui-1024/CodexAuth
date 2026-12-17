@@ -29,6 +29,8 @@ enum RecipePhase {
     Login,
     LoginOnly,
     Configure,
+    PhoneChoice,
+    PhoneSkip,
     Authorize,
 }
 
@@ -57,6 +59,8 @@ struct RecipeRun {
     last_totp_step: Option<u64>,
     config_nonce: Option<String>,
     config_result: Option<V>,
+    manual_phone: bool,
+    avatar: Option<String>,
     authorize_started: bool,
     last_authorize_click: Option<Instant>,
     last_account_click: Option<Instant>,
@@ -98,7 +102,13 @@ fn recipe_view(run: Option<&RecipeRun>) -> V {
         "message": &run.message,
         "results": &run.results,
         "desktop": &run.desktop,
-        "totp": totp,
+        "totp": if run.manual_phone || run.phase == RecipePhase::PhoneChoice { None } else { totp },
+        "avatar": &run.avatar,
+        "profileId": &run.current_profile_id,
+        "phoneChoice": (run.phase == RecipePhase::PhoneChoice && !run.stop_requested).then(|| json!({
+            "id": &run.config_nonce,
+            "seconds": run.deadline.saturating_duration_since(Instant::now()).as_millis().div_ceil(1000),
+        })),
     })
 }
 
@@ -159,6 +169,12 @@ pub fn valid(a: &V) -> bool {
         }
         Some("open" | "delete" | "authorize" | "cancel-auth" | "auth-status") => {
             args.len() == 2 && a[1].as_str().is_some_and(valid_profile_id)
+        }
+        Some("profile-avatar") => args.len() == 2 && a[1].as_str().is_some_and(valid_profile_id),
+        Some("phone-choice") => {
+            args.len() == 3
+                && a[1].as_str().is_some_and(valid_profile_id)
+                && matches!(a[2].as_str(), Some("skip" | "continue" | "retry"))
         }
         Some("recipe-start") => {
             args.len() == 3
@@ -542,6 +558,23 @@ pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
         Some("recipe-start") => return recipe_start(w, a[1].as_str().unwrap(), &a[2]).await,
         Some("recipe-status") => return recipe_status(w).await,
         Some("recipe-stop") => return recipe_stop(),
+        Some("profile-avatar") => {
+            let result = recipe_eval(w, a[1].as_str().unwrap(), &json!({"mode":"avatar"})).await;
+            return Ok(result["avatar"].clone());
+        }
+        Some("phone-choice") => {
+            let mut guard = recipe_lock();
+            if let Some(run) = guard.as_mut() {
+                if run.active()
+                    && !run.stop_requested
+                    && run.phase == RecipePhase::PhoneChoice
+                    && run.config_nonce.as_deref() == a[1].as_str()
+                {
+                    apply_phone_choice(run, a[2].as_str().unwrap(), Instant::now());
+                }
+            }
+            return Ok(recipe_view(guard.as_ref()));
+        }
         Some("credentials-list") => {
             return Ok(json!({
                 "credentials": load_credentials_file(&credential_file_path(w))?,
@@ -644,6 +677,8 @@ fn unix_now() -> u64 {
 }
 
 fn recipe_reset_account(run: &mut RecipeRun) {
+    run.manual_phone = false;
+    run.avatar = None;
     run.email_submits = 0;
     run.password_submits = 0;
     run.password_sent = false;
@@ -965,9 +1000,24 @@ async fn recipe_start(w: &WebviewWindow, input: &str, profiles: &V) -> Result<V>
     })
     .await?;
     cleared?;
+    *recipe_lock() = Some(new_recipe(
+        accounts,
+        profile_ids,
+        existing_accounts,
+        desktop,
+    ));
+    Ok(recipe_state())
+}
+
+fn new_recipe(
+    accounts: Vec<crate::workspace_recipe::Account>,
+    profile_ids: VecDeque<String>,
+    existing_accounts: HashSet<String>,
+    desktop: V,
+) -> RecipeRun {
     let total = accounts.len();
     let now = Instant::now();
-    *recipe_lock() = Some(RecipeRun {
+    RecipeRun {
         queue: accounts.into(),
         total,
         existing_accounts,
@@ -992,11 +1042,12 @@ async fn recipe_start(w: &WebviewWindow, input: &str, profiles: &V) -> Result<V>
         last_totp_step: None,
         config_nonce: None,
         config_result: None,
+        manual_phone: false,
+        avatar: None,
         authorize_started: false,
         last_authorize_click: None,
         last_account_click: None,
-    });
-    Ok(recipe_state())
+    }
 }
 
 fn recipe_stop() -> Result<V> {
@@ -1087,6 +1138,18 @@ async fn recipe_advance(w: &WebviewWindow) -> Result<()> {
         RecipePhase::Login => recipe_login(w).await,
         RecipePhase::LoginOnly => recipe_finish_login_only(w).await,
         RecipePhase::Configure => recipe_configure(w).await,
+        RecipePhase::PhoneChoice => {
+            if let Some(run) = recipe_lock().as_mut() {
+                if run.phase == RecipePhase::PhoneChoice && Instant::now() >= run.deadline {
+                    run.phase = RecipePhase::PhoneSkip;
+                }
+            }
+            Ok(())
+        }
+        RecipePhase::PhoneSkip => {
+            recipe_fail_current(w, "已跳过手机号确认，环境登录已保留，未导入。".into()).await;
+            Ok(())
+        }
         RecipePhase::Authorize => recipe_authorize(w).await,
     }
 }
@@ -1234,6 +1297,10 @@ async fn recipe_login(w: &WebviewWindow) -> Result<()> {
         }
         match event {
             "logged_in" => {
+                run.avatar = result["avatar"]
+                    .as_str()
+                    .filter(|v| v.len() <= 16384 && v.starts_with("data:image/png;base64,"))
+                    .map(str::to_owned);
                 let already_saved = run
                     .current
                     .as_ref()
@@ -1383,6 +1450,36 @@ async fn recipe_finish_login_only(w: &WebviewWindow) -> Result<()> {
     Ok(())
 }
 
+fn start_authorization(run: &mut RecipeRun, now: Instant, manual: bool) {
+    run.phase = RecipePhase::Authorize;
+    run.manual_phone = manual;
+    run.authorize_started = false;
+    run.last_action = None;
+    run.last_authorize_click = None;
+    run.last_account_click = None;
+    run.last_totp_step = None;
+    run.totp_submits = 0;
+    run.deadline = now + Duration::from_secs(180);
+    run.message = "正在打开官方授权页面…".into();
+}
+
+fn apply_phone_choice(run: &mut RecipeRun, choice: &str, now: Instant) {
+    if now >= run.deadline {
+        run.phase = RecipePhase::PhoneSkip;
+        return;
+    }
+    match choice {
+        "continue" => start_authorization(run, now, true),
+        "retry" => {
+            run.config_nonce = Some(uuid::Uuid::new_v4().to_string());
+            run.phase = RecipePhase::Configure;
+            run.message = "正在重新检查手机号…".into();
+            run.deadline = now + Duration::from_secs(35);
+        }
+        _ => run.phase = RecipePhase::PhoneSkip,
+    }
+}
+
 async fn recipe_configure(w: &WebviewWindow) -> Result<()> {
     let snapshot = {
         let guard = recipe_lock();
@@ -1403,6 +1500,7 @@ async fn recipe_configure(w: &WebviewWindow) -> Result<()> {
             run.deadline,
             account.email.clone(),
             nonce,
+            run.config_result.is_some(),
         )
     };
     let Some(tab_id) = snapshot.0 else {
@@ -1415,7 +1513,7 @@ async fn recipe_configure(w: &WebviewWindow) -> Result<()> {
         return Ok(());
     }
     let payload = json!({
-        "mode": "configure",
+        "mode": if snapshot.4 { "phone" } else { "configure" },
         "email": &snapshot.2,
         "nonce": &snapshot.3,
     });
@@ -1436,7 +1534,11 @@ async fn recipe_configure(w: &WebviewWindow) -> Result<()> {
                 .as_str()
                 .is_some_and(|value| value.eq_ignore_ascii_case(&snapshot.2));
             if config["ok"].as_bool() == Some(true) && email_matches {
-                run.config_result = Some(config);
+                if let Some(previous) = run.config_result.as_mut() {
+                    previous["phone"] = config["phone"].clone();
+                } else {
+                    run.config_result = Some(config);
+                }
                 let phone_ok = run
                     .config_result
                     .as_ref()
@@ -1445,21 +1547,17 @@ async fn recipe_configure(w: &WebviewWindow) -> Result<()> {
                     .config_result
                     .as_ref()
                     .is_some_and(|config| config["phone"]["bound"].as_bool() == Some(true));
-                if !phone_ok {
-                    fail_reason = Some("无法核验手机号绑定状态，未继续导入。".into());
-                } else if !phone_bound {
-                    fail_reason =
-                        Some("该账号未绑定手机号，无法登录 Codex；环境登录已保留，未导入。".into());
+                if phone_ok && phone_bound {
+                    start_authorization(run, now, false);
                 } else {
-                    run.phase = RecipePhase::Authorize;
-                    run.authorize_started = false;
-                    run.last_action = None;
-                    run.last_authorize_click = None;
-                    run.last_account_click = None;
-                    run.last_totp_step = None;
-                    run.totp_submits = 0;
-                    run.deadline = now + Duration::from_secs(180);
-                    run.message = "登录成功，正在打开官方授权页面…".into();
+                    run.phase = RecipePhase::PhoneChoice;
+                    run.deadline = now + Duration::from_secs(15);
+                    run.message = if phone_ok {
+                        "未检测到已绑定的手机号。是否继续到官网手动绑定？"
+                    } else {
+                        "手机号状态未知。是否继续到官网手动确认或绑定？"
+                    }
+                    .into();
                 }
             } else {
                 let code = config["error"].as_str().unwrap_or("invalid_result");
@@ -1500,6 +1598,7 @@ async fn recipe_authorize(w: &WebviewWindow) -> Result<()> {
             run.password_sent,
             run.email_submits > 0 || run.password_submits > 0 || run.totp_submits > 0,
             run.last_account_click,
+            run.manual_phone,
         )
     };
     let Some(tab_id) = snapshot.0 else {
@@ -1522,8 +1621,14 @@ async fn recipe_authorize(w: &WebviewWindow) -> Result<()> {
                     if run.active() && run.phase == RecipePhase::Authorize {
                         run.authorize_started = true;
                         run.last_action = None;
-                        run.deadline = Instant::now() + Duration::from_secs(180);
-                        run.message = "正在等待官方授权确认…".into();
+                        run.deadline = Instant::now()
+                            + Duration::from_secs(if run.manual_phone { 300 } else { 180 });
+                        run.message = if run.manual_phone {
+                            "请在右侧官网手动完成手机号验证和授权，完成后自动继续。"
+                        } else {
+                            "正在等待官方授权确认…"
+                        }
+                        .into();
                     }
                 }
             }
@@ -1562,9 +1667,11 @@ async fn recipe_authorize(w: &WebviewWindow) -> Result<()> {
         recipe_fail_current(w, reason).await;
         return Ok(());
     }
-    if snapshot
-        .3
-        .is_some_and(|last| now.duration_since(last) < RECIPE_COOLDOWN)
+    // The official page owns every input and click during manual verification.
+    if snapshot.12
+        || snapshot
+            .3
+            .is_some_and(|last| now.duration_since(last) < RECIPE_COOLDOWN)
     {
         return Ok(());
     }
@@ -1688,6 +1795,31 @@ async fn recipe_authorize(w: &WebviewWindow) -> Result<()> {
 mod tests {
     use super::*;
     #[test]
+    fn phone_choice_retry_manual_and_expiry() {
+        let now = Instant::now();
+        let pending = || {
+            let mut run = new_recipe(vec![], VecDeque::new(), HashSet::new(), V::Null);
+            run.phase = RecipePhase::PhoneChoice;
+            run.config_nonce = Some("original".into());
+            run.deadline = now + Duration::from_secs(15);
+            run
+        };
+        let mut run = pending();
+        apply_phone_choice(&mut run, "retry", now);
+        assert!(run.phase == RecipePhase::Configure);
+        assert_ne!(run.config_nonce.as_deref(), Some("original"));
+        let mut run = pending();
+        apply_phone_choice(&mut run, "continue", now);
+        assert!(run.phase == RecipePhase::Authorize && run.manual_phone);
+        let mut run = pending();
+        apply_phone_choice(&mut run, "skip", now);
+        assert!(run.phase == RecipePhase::PhoneSkip);
+        let mut run = pending();
+        apply_phone_choice(&mut run, "continue", now + Duration::from_secs(15));
+        assert!(run.phase == RecipePhase::PhoneSkip && !run.manual_phone);
+    }
+
+    #[test]
     fn workspace_address_and_oauth() {
         assert!(site("https://example.com/docs").is_some());
         for url in [
@@ -1788,6 +1920,12 @@ mod tests {
         }
         let profile_id = uuid::Uuid::new_v4().to_string();
         assert!(valid(&json!(["open", profile_id])));
+        assert!(valid(&json!(["profile-avatar", profile_id])));
+        for choice in ["skip", "retry", "continue"] {
+            assert!(valid(&json!(["phone-choice", profile_id, choice])));
+        }
+        assert!(!valid(&json!(["phone-choice", profile_id, "unknown"])));
+        assert!(!valid(&json!(["phone-choice", "bad", "continue"])));
         let delete_id = uuid::Uuid::new_v4().to_string();
         assert!(valid(&json!(["delete", delete_id])));
         assert!(valid(&json!([

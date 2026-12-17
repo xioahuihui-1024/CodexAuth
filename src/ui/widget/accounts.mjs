@@ -71,10 +71,11 @@ export function patchWidgetAccount({ id, patch }) {
 
 export function renderAccounts(snapshot) {
   widgetState.snapshot = snapshot;
-  updateRows(snapshot.accounts);
+  const enabled = snapshot.accounts.filter(a => !a.disabled);
+  updateRows(enabled);
   els.accountList.querySelector(".empty")?.remove();
   queueAccountListOverflowUpdate();
-  if (!snapshot.accounts.length) {
+  if (!enabled.length) {
     destroyAccountPopover();
     const empty = document.createElement("p");
     empty.className = "empty";

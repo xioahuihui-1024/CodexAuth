@@ -26,6 +26,10 @@ async function test() {
         recipe={active:true,outcome:"running",total:3,completed:0,success:0,failed:0,current:{email:"first@example.com",message:"正在打开登录页面…"},message:"准备自动登录…",results:[],desktop,totp:{code:"123456",remaining:17}};
         return recipe;
       }
+      if(action==="phone-choice"){
+        window.__choices.push([id,profileMap]);
+        return recipe;
+      }
       if(action==="recipe-status"){
         if(!recipe) throw Error("no recipe");
         recipeTicks++;
@@ -33,6 +37,8 @@ async function test() {
           recipe={...recipe,active:false,outcome:"stopped",message:"已停止自动登录。",current:null};
           return recipe;
         }
+        window.__choices ||= [];
+        if(window.__choices.length<2)return {...recipe,phoneChoice:{id:"choice"+window.__choices.length,seconds:15}};
         if(recipeTicks<3) return recipe;
         if(recipeTicks===3) return {...recipe,completed:1,success:1,current:{email:"second@example.com",message:"正在核验账户…"}};
         if(recipeTicks===4) return {...recipe,completed:2,success:1,failed:1,current:{email:"third@example.com",message:"正在打开专属浏览器环境…"},
@@ -150,6 +156,12 @@ async function test() {
     assert.equal(await page.locator("#recipePage").isVisible(),false);
     assert.match(await page.innerText("#recipeProgress"),/first@example\.com/);
     assert.match(await page.innerText("#recipeProgress"),/2FA 验证码：123456/);
+    await page.waitForSelector("#phoneChoice");
+    assert.match(await page.innerText("#phoneSkip"),/15/);
+    await page.click("#phoneRetry");
+    await page.click("#phoneContinue");
+    assert.deepEqual(await page.evaluate(()=>window.__choices),[["choice0","retry"],["choice1","continue"]]);
+    assert.equal(await page.locator(".avatar img[src*='provider-codex']").count(),0);
     await page.waitForFunction(()=>{
       const failed=document.querySelector("#recipeFailed");
       return failed && !failed.hidden && failed.textContent.includes("second@example.com") && failed.textContent.includes("TOTP 验证码多次未通过");
@@ -205,7 +217,7 @@ async function test() {
 
     // A browser profile can be removed together with its browsing data.
     const deletingId=afterStop.mapping[0].id;
-    const target=page.locator("#list .entry").filter({hasText:"first@example.com"});
+    const target=page.locator('#list .entry:has(b[title="first@example.com"])');
     assert.equal(await target.count(),1);
     await target.locator(".edit").click();
     await page.click("#delete");
@@ -221,6 +233,24 @@ async function test() {
     await page.reload();
     assert.equal(await page.innerText("#add b"),"New profile");
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await page.setViewportSize({width:1170,height:790});
+    await page.evaluate(()=>{
+      localStorage.setItem("codexauth.language","zh");
+      const profiles=Array.from({length:21},(_,i)=>({id:crypto.randomUUID(),name:"studio"+String(i+1).padStart(2,"0")+"@example.com"}));
+      localStorage.setItem("capy.browser.v1",JSON.stringify(profiles));
+      localStorage.setItem("capy.browser.last",profiles[3].id);
+    });
+    await page.reload();
+    await page.waitForSelector("#profileGrid .profile-tile");
+    assert.equal(await page.locator(".profile-tile").count(),21);
+    assert.equal(await page.innerText(".profile-tile:first-child b"),"studio04");
+    assert.ok(await page.evaluate(()=>document.querySelector("#list").clientHeight/document.querySelector(".entry").offsetHeight>=15));
+    assert.ok(await page.evaluate(()=>document.querySelector("#profileGrid").scrollHeight<=document.querySelector("#profileGrid").clientHeight));
+    if(process.env.CAPY_GRID_PREVIEW)await page.screenshot({path:process.env.CAPY_GRID_PREVIEW});
+    await page.fill("#find","studio17");
+    assert.equal(await page.locator(".profile-tile").count(),1);
+    await page.click(".profile-tile");
+    assert.equal(await page.innerText("#current"),"studio17@example.com");
     assert.deepEqual(errors,[]);
     console.log("Workspace passed: create, switch, resume, search, rename, archive, restore, browser consent, per-account batch import, profile reuse and profile deletion.");
   } finally { await close(); }

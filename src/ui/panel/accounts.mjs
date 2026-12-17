@@ -65,8 +65,8 @@ function createCard(id) {
     toggle.setAttribute("aria-expanded", String(expanded));
     if (expanded) toggle.setAttribute("aria-controls", "quota-details-" + id);
     else toggle.removeAttribute("aria-controls");
-    if (account.needsReauth || !account.isActive) {
-      if (!primary.hasAttribute("aria-busy")) setText(primary, account.needsReauth ? t("重新登录") : t("切换"));
+    if (account.disabled || account.needsReauth || !account.isActive) {
+      if (!primary.hasAttribute("aria-busy")) setText(primary, account.disabled ? t("启用账号") : account.needsReauth ? t("重新登录") : t("切换"));
       if (!primary.parentNode) actions.prepend(primary);
     } else primary.remove();
     setText(more, t("更多"));

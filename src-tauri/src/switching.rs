@@ -141,8 +141,11 @@ impl Core {
     }
     pub fn switch(&mut self, id: &str, restart: bool, automatic: bool) -> Result<bool> {
         self.store.writable()?;
-        let target = self.store.saved(id)?;
         let i = self.store.pos(id)?;
+        if self.store.rows()[i]["disabled"] == true {
+            return Err("账号已禁用，请先启用。".into());
+        }
+        let target = self.store.saved(id)?;
         let auto_source = text(&self.recovery.journal["pending"]["sourceId"]).to_string();
         if automatic {
             self.automatic_stop(&auto_source)?;

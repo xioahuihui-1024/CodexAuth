@@ -87,12 +87,13 @@ async function test() {
       const request = route.request();
       const url = new URL(request.url());
       if (url.hostname === "chatgpt.com") {
+        if (url.pathname === "/avatar.svg") return route.fulfill({ contentType:"image/svg+xml", body:'<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><rect width="48" height="48" fill="red"/></svg>' });
         if (url.pathname === "/api/auth/session") {
           const loggedIn = (request.headers().cookie || "").includes("logged_in=1");
           return route.fulfill({
             contentType: "application/json",
             body: JSON.stringify(loggedIn ? {
-              user: { id: "user-demo-1", email: sessionEmail },
+              user: { id: "user-demo-1", email: sessionEmail, image: "https://chatgpt.com/avatar.svg" },
               accessToken,
             } : { user: null }),
           });
@@ -110,7 +111,7 @@ async function test() {
             return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true }) });
           }
           if (url.pathname === "/backend-api/me") {
-            return route.fulfill({ contentType: "application/json", body: JSON.stringify({ email: sessionEmail, phone_number: phoneBound ? "+15550001234" : null }) });
+            return route.fulfill({ contentType: "application/json", body: JSON.stringify({ email: sessionEmail, phone_number: phoneBound === undefined ? undefined : phoneBound ? "+15550001234" : null }) });
           }
           if (url.pathname === "/backend-api/accounts/change_email/eligibility") {
             return route.fulfill({ contentType: "application/json", body: JSON.stringify({ eligible: true, eligibility_type: "password" }) });
@@ -165,7 +166,8 @@ async function test() {
     assert.equal(await page.locator('input[name="code"]').inputValue(), "");
     assert.equal((await call(page, { ...login, afterPassword: true })).event, "totp_submitted");
     await page.waitForURL("**/home");
-    await untilEvent(page, { ...login, afterPassword: true }, "logged_in");
+    const signedIn = await untilEvent(page, { ...login, afterPassword: true }, "logged_in");
+    assert.ok(signedIn.avatar.startsWith("data:image/png;base64,"));
     const stored = await page.evaluate(() => ({
       email: localStorage.getItem("emailSeen"),
       password: localStorage.getItem("passwordSeen"),
@@ -201,7 +203,7 @@ async function test() {
     assert.ok(apiCalls.some(call => call.method === "GET" && call.url.endsWith("/backend-api/accounts/change_email/eligibility")));
     assert.ok(apiCalls.some(call => call.method === "GET" && call.url.endsWith("/backend-api/me")));
 
-    // A saved account without a bound phone is reported clearly so the host can stop before OAuth.
+    // Recheck without leaving the current profile or repeating device setup.
     phoneBound = false;
     const phoneConfig = { mode: "configure", email: "person@example.com", nonce: "configure-demo-no-phone" };
     assert.equal((await call(page, phoneConfig)).event, "wait");
@@ -213,6 +215,16 @@ async function test() {
       await page.waitForTimeout(50);
     }
     assert.equal(withoutPhone.phone.bound, false);
+    const before = apiCalls.length;
+    phoneBound = true;
+    const retry = { ...phoneConfig, mode: "phone", nonce: "retry" };
+    const updated = await untilEvent(page, retry, "config_done");
+    assert.equal(updated.result.phone.bound, true);
+    assert.equal(apiCalls.length, before + 1);
+    assert.ok(apiCalls.at(-1).url.endsWith("/backend-api/me"));
+    phoneBound = undefined;
+    const missing = await untilEvent(page, { ...retry, nonce: "missing" }, "config_done");
+    assert.equal(missing.result.phone.ok, false);
 
     // OAuth consent: click Continue, never Deny.
     await page.goto("https://auth.openai.com/oauth/authorize?client_id=demo");

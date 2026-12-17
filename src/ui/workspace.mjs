@@ -51,11 +51,36 @@ function button(label, cls, fn) {
   b.onclick=fn;
   return b;
 }
+const validAvatar=value=>typeof value==="string" && value.length<=16384 && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(value);
+function cacheAvatar(id,avatar){
+  if(!validAvatar(avatar))return;
+  const profile=profiles.find(p=>p.id===id);
+  if(!profile || profile.avatar===avatar)return;
+  if(save(profiles.map(p=>p.id===id?{...p,avatar}:p)))renderList();
+}
+by("limitHint").textContent=l("最多保留两个网页","Two pages max");
+by("limitHint").title=strings.limit;
+by("limitHint").setAttribute("aria-label",strings.limit);
+by("noProfiles").textContent=l("没有匹配的环境","No matching profiles");
 function renderList() {
   const list=by("list"), scroll=list.scrollTop;
   list.replaceChildren();
   const query=by("find").value.toLowerCase().trim();
   const rows=profiles.filter(p=>!!p.archived===archived && p.name.toLowerCase().includes(query));
+  const directory=profiles.filter(p=>!p.archived).length>=5 && !archived;
+  const aliases=new Map();
+  for(const p of rows){
+    const local=p.name.split("@")[0].toLowerCase();
+    aliases.set(local,(aliases.get(local)||0)+1);
+  }
+  by("directory").hidden=!directory;
+  document.querySelector(".intro").hidden=directory;
+  by("directoryTitle").textContent=l("打开环境","Open a profile");
+  by("directoryCount").textContent=String(rows.length);
+  by("noProfiles").hidden=rows.length>0;
+  const grid=by("profileGrid");
+  const gridScroll=grid.scrollTop;
+  grid.replaceChildren();
   by("count").textContent=rows.length;
   by("archives").textContent=archived?l("返回环境","Back to profiles"):l("已归档","Archived")+"  "+profiles.filter(p=>p.archived).length;
   by("archives").hidden=!profiles.some(p=>p.archived) && !archived;
@@ -67,16 +92,48 @@ function renderList() {
     open.setAttribute("aria-pressed",String(current));
     const icon=document.createElement("span"), desc=document.createElement("div");
     icon.className="avatar";
-    const avatar=document.createElement("img");
-    avatar.src="./assets/provider-codex.png";
-    avatar.alt="";
-    avatar.draggable=false;
-    icon.append(avatar);
+    const local=p.name.split("@")[0];
+    const initials=local.match(/\d{2}$/)?.[0] || Array.from(local).slice(0,2).join("").toUpperCase();
+    let hash=0;
+    for(const c of p.id) hash=(Math.imul(31,hash)+c.charCodeAt(0))>>>0;
+    icon.style.setProperty("--hue",String(hash%360));
+    icon.textContent=initials;
+    if(validAvatar(p.avatar)){
+      const avatar=document.createElement("img");
+      avatar.alt="";
+      avatar.draggable=false;
+      avatar.onerror=()=>{icon.textContent=initials;};
+      avatar.src=p.avatar;
+      icon.replaceChildren(avatar);
+    }
     desc.className="desc";
     const name=document.createElement("b"), state=document.createElement("small");
-    name.textContent=p.name;
+    name.textContent=directory && local && aliases.get(local.toLowerCase())===1 ? local : p.name;
     name.title=p.name;
     state.textContent=archived?l("点击恢复","Restore"):current?l("正在查看","Viewing"):active.live.includes(p.id)?l("后台打开","In background"):p.id===recent?l("最近使用","Recent"):l("未打开","Closed");
+    row.classList.toggle("live",active.live.includes(p.id));
+    row.classList.toggle("recent",!archived && p.id===recent);
+    open.title=p.name+" · "+state.textContent;
+    open.setAttribute("aria-label",open.title);
+    if(directory){
+      const tile=button("","profile-tile",()=>command("open",p.id));
+      tile.title=open.title;
+      tile.setAttribute("aria-label",open.title);
+      const info=document.createElement("span");
+      const title=document.createElement("b"), detail=document.createElement("small");
+      const at=p.name.lastIndexOf("@");
+      title.textContent=at>0?p.name.slice(0,at):p.name;
+      detail.textContent=at>0?p.name.slice(at):state.textContent;
+      info.append(title,detail);
+      tile.append(icon.cloneNode(true),info);
+      if(p.id===recent){
+        tile.classList.add("recent");
+        const tag=document.createElement("em");
+        tag.textContent=l("最近","Recent");
+        tile.append(tag);
+        grid.prepend(tile);
+      }else grid.append(tile);
+    }
     desc.append(name,state);
     open.append(icon,desc);
     row.append(open);
@@ -88,6 +145,7 @@ function renderList() {
     }
     list.append(row);
   }
+  grid.scrollTop=gridScroll;
   list.scrollTop=scroll;
   const last=profiles.find(p=>p.id===recent && !p.archived);
   by("resume").textContent=last?l("打开 ","Open ")+last.name:strings.add;
@@ -281,6 +339,9 @@ async function command(op,...args) {
       try { localStorage.setItem("capy.browser.last",recent); } catch { /* Optional shortcut */ }
     }
     renderState(data);
+    if(op==="status" && data.id && data.host==="chatgpt.com" && !data.loading && !data.authorizing){
+      invoke("profile-avatar",data.id).then(value=>cacheAvatar(data.id,value)).catch(()=>{});
+    }
     if(data.authorizing && !authorizing && !stopping) lockAuth(true);
     if(authorizing) await pollAuth();
   } catch {
@@ -316,7 +377,10 @@ for(const b of document.querySelectorAll("[data-action]")){
 }
 by("add").onclick=()=>editor();
 by("cancel").onclick=()=>{by("editor").hidden=true;by("notice").textContent="";};
-by("find").oninput=renderList;
+by("find").oninput=()=>{renderList();by("list").scrollTop=by("profileGrid").scrollTop=0;};
+by("find").onkeydown=event=>{
+  if(event.key==="Enter" && by("list").childElementCount===1)by("list").querySelector(".select")?.click();
+};
 by("archives").onclick=()=>{archived=!archived; by("find").value=""; by("editor").hidden=true; renderList();};
 const recipeLockIds=["list","archives","find","add","batch","authorize","address","pause","home","back","forward","reload"];
 function setRecipeModalLock(locked){
@@ -473,7 +537,32 @@ by("recipeRun").onclick=async()=>{
   renderRecipeState(state);
   scheduleRecipePoll(100);
 };
+by("phoneContinue").textContent=l("是，去官网绑定或授权","Yes, continue manually");
+by("phoneRetry").textContent=l("重新检查","Check again");
+let choosing=false;
+for(const [id,choice] of [["phoneSkip","skip"],["phoneContinue","continue"],["phoneRetry","retry"]]){
+  by(id).onclick=async()=>{
+    const request=recipeState?.phoneChoice;
+    if(!recipeBusy || !request || choosing || recipeStopPending)return;
+    choosing=true;
+    by("phoneChoice").inert=true;
+    try{
+      await invoke("phone-choice",request.id,choice);
+      by("phoneChoice").hidden=true;
+    }catch{
+      by("recipeProgress").textContent=l("选择未送达，请重试","Could not submit choice. Try again.");
+    }finally{
+      choosing=false;
+      by("phoneChoice").inert=false;
+      scheduleRecipePoll(50);
+    }
+  };
+}
 function renderRecipeState(state){
+  cacheAvatar(state.profileId,state.avatar);
+  const prompt=state.phoneChoice;
+  by("phoneChoice").hidden=!prompt || choosing || recipeStopPending;
+  if(prompt)by("phoneSkip").textContent=l(`否，跳过（${prompt.seconds} 秒）`,`No, skip (${prompt.seconds}s)`);
   const cur=state.current||{};
   const code=state.totp&&state.totp.code?l(`\n2FA 验证码：${state.totp.code}（约 ${state.totp.remaining} 秒后刷新）`,`\n2FA code: ${state.totp.code} (refreshes in about ${state.totp.remaining}s)`):"";
   by("recipeProgress").textContent=(cur.email||l("正在准备自动任务…","Preparing automation…"))+"\n"+(cur.message||state.message||"")+code;
@@ -537,8 +626,8 @@ function finishRecipe(state){
 function reportConfigLines(config){
   const lines=[];
   const phone=config.phone||{};
-  if(phone.ok===false) lines.push(l("手机号：检查失败","Phone check failed")+(phone.http?`（HTTP ${phone.http}）`:""));
-  else lines.push(phone.bound?l("手机号：已绑定","Phone: linked"):l("手机号：未绑定（无法登录 Codex）","Phone: not linked (cannot sign in to Codex)"));
+  if(phone.ok===false) lines.push(l("手机号：状态未知","Phone check failed")+(phone.http?`（HTTP ${phone.http}）`:""));
+  else lines.push(phone.bound?l("手机号：已绑定","Phone: linked"):l("手机号：授权前未检测到绑定","Phone: no link detected before authorization"));
   const device=config.device||{};
   lines.push(device.ok?l("设备代码登录：已开启","Device code sign-in: enabled"):l("设备代码登录：开启失败","Device code sign-in: failed")+(device.http?`（HTTP ${device.http}）`:""));
   const age=config.age||{};
