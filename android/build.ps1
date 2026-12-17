@@ -24,7 +24,9 @@ try{
  Assert-Result
  & "$bt\zipalign.exe" -f -p 4 raw.apk aligned.apk
  Assert-Result
- $env:CAPY_SIGN=Get-Content -LiteralPath "$tools\sign.dpapi" | ConvertTo-SecureString | ConvertFrom-SecureString -AsPlainText
+ $secure=Get-Content -LiteralPath "$tools\sign.dpapi" | ConvertTo-SecureString
+ $bstr=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+ try{$env:CAPY_SIGN=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)}finally{[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)}
  & "$bt\apksigner.bat" sign --ks "$tools\pocket.jks" --ks-pass env:CAPY_SIGN --out CapySwitch.apk aligned.apk
  Assert-Result
  & "$bt\apksigner.bat" verify --verbose CapySwitch.apk
