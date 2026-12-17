@@ -217,7 +217,7 @@ async function test() {
 
     // A browser profile can be removed together with its browsing data.
     const deletingId=afterStop.mapping[0].id;
-    const target=page.locator("#list .entry").filter({hasText:"first@example.com"});
+    const target=page.locator('#list .entry:has(b[title="first@example.com"])');
     assert.equal(await target.count(),1);
     await target.locator(".edit").click();
     await page.click("#delete");
@@ -233,6 +233,24 @@ async function test() {
     await page.reload();
     assert.equal(await page.innerText("#add b"),"New profile");
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await page.setViewportSize({width:1170,height:790});
+    await page.evaluate(()=>{
+      localStorage.setItem("codexauth.language","zh");
+      const profiles=Array.from({length:21},(_,i)=>({id:crypto.randomUUID(),name:"studio"+String(i+1).padStart(2,"0")+"@example.com"}));
+      localStorage.setItem("capy.browser.v1",JSON.stringify(profiles));
+      localStorage.setItem("capy.browser.last",profiles[3].id);
+    });
+    await page.reload();
+    await page.waitForSelector("#profileGrid .profile-tile");
+    assert.equal(await page.locator(".profile-tile").count(),21);
+    assert.equal(await page.innerText(".profile-tile:first-child b"),"studio04");
+    assert.ok(await page.evaluate(()=>document.querySelector("#list").clientHeight/document.querySelector(".entry").offsetHeight>=15));
+    assert.ok(await page.evaluate(()=>document.querySelector("#profileGrid").scrollHeight<=document.querySelector("#profileGrid").clientHeight));
+    if(process.env.CAPY_GRID_PREVIEW)await page.screenshot({path:process.env.CAPY_GRID_PREVIEW});
+    await page.fill("#find","studio17");
+    assert.equal(await page.locator(".profile-tile").count(),1);
+    await page.click(".profile-tile");
+    assert.equal(await page.innerText("#current"),"studio17@example.com");
     assert.deepEqual(errors,[]);
     console.log("Workspace passed: create, switch, resume, search, rename, archive, restore, browser consent, per-account batch import, profile reuse and profile deletion.");
   } finally { await close(); }

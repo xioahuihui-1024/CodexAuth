@@ -119,3 +119,36 @@ body:has(#recipeStatus:not([hidden])) .bar { visibility:hidden }
 .recipe-result.bad .tag { background:#fbe9e7; color:#a13d2d }
 .recipe-result .detail { margin:0; color:#526477; font-size:13px; line-height:1.65; overflow-wrap:anywhere }
 .recipe-result ul { margin:0; padding-left:19px; color:#526477; font-size:13px; line-height:1.75; overflow-wrap:anywhere }
+
+/* Keep the native WebView bounds (224px sidebar, 68px toolbar) unchanged. */
+aside { padding:0 10px 8px; gap:7px }
+header { height:48px; font-size:16px; padding-left:4px }
+header img { width:25px }
+.profile-tools { display:flex; gap:6px }
+.profile-tools button { flex:1; padding:6px 1px; font-size:12px; white-space:nowrap }
+.profile-tools #add,.profile-tools #batch { font-size:12px; padding:6px 1px }
+#find { font-size:13px; padding:6px 9px }
+.label { margin:1px 4px 0 }
+.entry { margin:0 0 1px; padding:0; border-radius:7px }
+.entry .select { padding:5px 4px 5px 7px; gap:8px; font-size:13px }
+.entry .avatar,.entry .avatar img { width:23px; height:23px; border-radius:7px; font-size:11px }
+.entry small { display:none }
+.entry .edit { padding:2px 5px; font-size:15px; color:#92a8be }
+.entry.live .avatar,.entry.recent:not(.live) .avatar { position:relative }
+.entry.live .avatar::after,.entry.recent:not(.live) .avatar::after { content:""; position:absolute; bottom:-2px; right:-2px; width:6px; height:6px; border-radius:50%; background:#64e3be; border:2px solid #142231 }
+.entry.recent:not(.live) .avatar::after { background:#9fb8ed }
+footer { display:flex; align-items:center; justify-content:space-between; padding:7px 2px 0; font-size:11px }
+#limitHint { cursor:help }
+#directory { width:100%; height:100%; min-height:0; display:flex; flex-direction:column; padding:22px clamp(14px,3vw,46px); gap:16px }
+#welcome:has(#directory:not([hidden])) { min-height:0; grid-template-rows:minmax(0,1fr); grid-template-columns:minmax(0,1fr); background:#f5f8fa }
+.directory-head { display:flex; gap:10px; align-items:center }
+.directory-head h1 { font-size:19px; margin:0 }
+#directoryCount { background:#e2eeed; color:#16665e; font-weight:600; font-size:12px; padding:2px 9px; border-radius:14px }
+#profileGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,207px),1fr)); align-content:start; overflow:auto; gap:9px; scrollbar-width:thin; padding:3px }
+.profile-tile { display:flex; align-items:center; gap:10px; background:white; min-width:0; text-align:left; padding:10px; border:1px solid #dce5eb; border-radius:11px }
+.profile-tile:hover,.profile-tile.recent { border-color:#65b9ac; background:#f0fbf8 }
+.profile-tile span:nth-child(2) { min-width:0; flex:1 }
+.profile-tile b,.profile-tile small { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.profile-tile b { font-size:13px; font-weight:600 }
+.profile-tile small { font-size:12px; color:#63758a }
+.profile-tile em { font:600 11px "Segoe UI","Microsoft YaHei UI",sans-serif; color:#087768 }

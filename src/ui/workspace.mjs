@@ -58,11 +58,29 @@ function cacheAvatar(id,avatar){
   if(!profile || profile.avatar===avatar)return;
   if(save(profiles.map(p=>p.id===id?{...p,avatar}:p)))renderList();
 }
+by("limitHint").textContent=l("最多保留两个网页","Two pages max");
+by("limitHint").title=strings.limit;
+by("limitHint").setAttribute("aria-label",strings.limit);
+by("noProfiles").textContent=l("没有匹配的环境","No matching profiles");
 function renderList() {
   const list=by("list"), scroll=list.scrollTop;
   list.replaceChildren();
   const query=by("find").value.toLowerCase().trim();
   const rows=profiles.filter(p=>!!p.archived===archived && p.name.toLowerCase().includes(query));
+  const directory=profiles.filter(p=>!p.archived).length>=5 && !archived;
+  const aliases=new Map();
+  for(const p of rows){
+    const local=p.name.split("@")[0].toLowerCase();
+    aliases.set(local,(aliases.get(local)||0)+1);
+  }
+  by("directory").hidden=!directory;
+  document.querySelector(".intro").hidden=directory;
+  by("directoryTitle").textContent=l("打开环境","Open a profile");
+  by("directoryCount").textContent=String(rows.length);
+  by("noProfiles").hidden=rows.length>0;
+  const grid=by("profileGrid");
+  const gridScroll=grid.scrollTop;
+  grid.replaceChildren();
   by("count").textContent=rows.length;
   by("archives").textContent=archived?l("返回环境","Back to profiles"):l("已归档","Archived")+"  "+profiles.filter(p=>p.archived).length;
   by("archives").hidden=!profiles.some(p=>p.archived) && !archived;
@@ -90,9 +108,32 @@ function renderList() {
     }
     desc.className="desc";
     const name=document.createElement("b"), state=document.createElement("small");
-    name.textContent=p.name;
+    name.textContent=directory && local && aliases.get(local.toLowerCase())===1 ? local : p.name;
     name.title=p.name;
     state.textContent=archived?l("点击恢复","Restore"):current?l("正在查看","Viewing"):active.live.includes(p.id)?l("后台打开","In background"):p.id===recent?l("最近使用","Recent"):l("未打开","Closed");
+    row.classList.toggle("live",active.live.includes(p.id));
+    row.classList.toggle("recent",!archived && p.id===recent);
+    open.title=p.name+" · "+state.textContent;
+    open.setAttribute("aria-label",open.title);
+    if(directory){
+      const tile=button("","profile-tile",()=>command("open",p.id));
+      tile.title=open.title;
+      tile.setAttribute("aria-label",open.title);
+      const info=document.createElement("span");
+      const title=document.createElement("b"), detail=document.createElement("small");
+      const at=p.name.lastIndexOf("@");
+      title.textContent=at>0?p.name.slice(0,at):p.name;
+      detail.textContent=at>0?p.name.slice(at):state.textContent;
+      info.append(title,detail);
+      tile.append(icon.cloneNode(true),info);
+      if(p.id===recent){
+        tile.classList.add("recent");
+        const tag=document.createElement("em");
+        tag.textContent=l("最近","Recent");
+        tile.append(tag);
+        grid.prepend(tile);
+      }else grid.append(tile);
+    }
     desc.append(name,state);
     open.append(icon,desc);
     row.append(open);
@@ -104,6 +145,7 @@ function renderList() {
     }
     list.append(row);
   }
+  grid.scrollTop=gridScroll;
   list.scrollTop=scroll;
   const last=profiles.find(p=>p.id===recent && !p.archived);
   by("resume").textContent=last?l("打开 ","Open ")+last.name:strings.add;
@@ -335,7 +377,10 @@ for(const b of document.querySelectorAll("[data-action]")){
 }
 by("add").onclick=()=>editor();
 by("cancel").onclick=()=>{by("editor").hidden=true;by("notice").textContent="";};
-by("find").oninput=renderList;
+by("find").oninput=()=>{renderList();by("list").scrollTop=by("profileGrid").scrollTop=0;};
+by("find").onkeydown=event=>{
+  if(event.key==="Enter" && by("list").childElementCount===1)by("list").querySelector(".select")?.click();
+};
 by("archives").onclick=()=>{archived=!archived; by("find").value=""; by("editor").hidden=true; renderList();};
 const recipeLockIds=["list","archives","find","add","batch","authorize","address","pause","home","back","forward","reload"];
 function setRecipeModalLock(locked){
