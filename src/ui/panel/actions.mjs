@@ -12,6 +12,37 @@ function withMenuAccount(action) {
 }
 
 export function wireAccountActions({ render, refresh }) {
+  async function openAccountEnvironment(account, button) {
+    const email = String(account.email || "").trim();
+    if (!email) {
+      showToast(t("该账号没有可用于匹配环境的邮箱。"));
+      return;
+    }
+    const key = "capy.browser.v1";
+    let profiles = [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || "[]");
+      if (Array.isArray(parsed)) profiles = parsed.filter(profile => profile && typeof profile.name === "string" && typeof profile.id === "string");
+    } catch { /* Recreate a clean list if stored data is damaged. */ }
+    let profile = profiles.find(item => item.name.trim().toLowerCase() === email.toLowerCase());
+    try {
+      if (profile?.archived) {
+        profile = { ...profile, archived: false };
+        localStorage.setItem(key, JSON.stringify(profiles.map(item => item.id === profile.id ? profile : item)));
+      } else if (!profile) {
+        profile = { id: crypto.randomUUID(), name: email };
+        localStorage.setItem(key, JSON.stringify([profile, ...profiles]));
+      }
+    } catch {
+      showToast(t("无法保存浏览器环境。"));
+      return;
+    }
+    await withAction(button, t("打开中"), async () => {
+      await api.openWorkspace(profile.id);
+      showToast(t("已打开该账号的浏览器环境"));
+    });
+  }
+
   async function switchToAccount(account, button) {
     await withAction(button, t("切换中"), async () => {
       const snapshot = await api.switchAccount(account.id, {
@@ -123,6 +154,9 @@ export function wireAccountActions({ render, refresh }) {
           await refresh(true);
           showToast(result.reason);
         });
+        break;
+      case "open-environment":
+        openAccountEnvironment(account, button);
         break;
     }
   });

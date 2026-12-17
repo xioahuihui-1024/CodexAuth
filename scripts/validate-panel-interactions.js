@@ -248,7 +248,7 @@ function installFixture(appVersion, platform = "win32") {
     },
     restartCodex: async () => { fixture.calls.push(["restart"]); },
     showWidget: async () => { fixture.calls.push(["show-widget"]); }, openPath: async () => {},
-    openWorkspace: async () => { fixture.calls.push(["open-workspace"]); },
+    openWorkspace: async (profile) => { fixture.calls.push(["open-workspace", profile]); },
     openAppLink: async key => { fixture.calls.push(["open-link", key]); },
     showMainWindow: async provider => { fixture.calls.push(["main", provider]); },
     resizeWidget: async rows => { fixture.calls.push(["resize-widget", rows]); },
@@ -589,6 +589,17 @@ async function run() {
     await click('[data-account-id="backup"] .account-expand-cue');
     assert.match(await evaluate("document.querySelector('#quota-details-backup').textContent"), /刷新额度/);
     assert.equal(await evaluate("document.activeElement.classList.contains('account-expand-cue')"), true);
+    await evaluate('localStorage.setItem("capy.browser.v1", JSON.stringify([{id:"11111111-1111-4111-8111-111111111111",name:"backup@example.com"}]))');
+    await click('[data-account-id="backup"] [data-account-action="open-environment"]');
+    assert.ok(await evaluate('panelFixture.calls.some(c=>c[0]==="open-workspace" && c[1]==="11111111-1111-4111-8111-111111111111")'));
+    await evaluate('localStorage.removeItem("capy.browser.v1"); panelFixture.calls.length=0');
+    await page.waitForFunction("!document.querySelector('[data-account-action=\"open-environment\"]')?.disabled");
+    await click('[data-account-id="backup"] [data-account-action="open-environment"]');
+    await page.waitForFunction('JSON.parse(localStorage.getItem("capy.browser.v1")||"[]").length===1');
+    const createdProfile=await evaluate('JSON.parse(localStorage.getItem("capy.browser.v1"))[0]');
+    assert.equal(createdProfile.name,"backup@example.com");
+    assert.equal(createdProfile.archived,undefined);
+    assert.ok(await evaluate('panelFixture.calls.some(c=>c[0]==="open-workspace" && c[1]===JSON.parse(localStorage.getItem("capy.browser.v1"))[0].id)'));
     await click('[data-account-id="backup"] .account-more');
     assert.equal(await evaluate("document.querySelector('#accountMenu').matches(':popover-open')"), true);
     assert.equal(await evaluate("document.activeElement.id"), "accountDetailsBtn");

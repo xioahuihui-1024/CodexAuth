@@ -1,5 +1,5 @@
 import { createAccountQuotaMetric } from "../shared/meters.mjs";
-import { q, t } from "../shared/ui.mjs";
+import { api, q, t } from "../shared/ui.mjs";
 import { formatDate } from "./feedback.mjs";
 
 export function createAccountQuotaDetails(account) {
@@ -28,6 +28,13 @@ export function createAccountQuotaDetails(account) {
     check.dataset.accountAction = "refresh";
     check.textContent = t("刷新额度");
     details.append(check);
+  }
+  if (api?.openWorkspace && api.platform === "win32" && account.email) {
+    const browser = document.createElement("button");
+    browser.className = "account-action";
+    browser.dataset.accountAction = "open-environment";
+    browser.textContent = t("打开浏览器环境");
+    details.append(browser);
   }
   if (account.onlineQuotaStatus?.error) {
     const warning = document.createElement("p");

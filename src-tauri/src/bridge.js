@@ -64,6 +64,7 @@
     onMacPanelVisibility: listen("mac-panel:visibility"),
     onRecoveryCountdown: listen("recovery-countdown:changed"),
     onWidgetDockHint: listen("widget:dock-hint"),
+    onWorkspaceProfile: listen("workspace:profile"),
   };
   for (const [key, op] of Object.entries(__CHANNELS__)) api[key] = (...args) => invoke(op, ...args);
   Object.defineProperty(window, "codexAuth", { value: Object.freeze(api) });

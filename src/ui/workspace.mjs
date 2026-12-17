@@ -34,6 +34,12 @@ function save(next) {
   try { localStorage.setItem(key,JSON.stringify(next)); profiles=next; return true; }
   catch { by("notice").textContent=l("无法保存环境","Could not save profile"); return false; }
 }
+function reloadProfilesFromStorage() {
+  try {
+    const saved=JSON.parse(localStorage.getItem(key) || "[]");
+    profiles=saved.filter(p=>p && typeof p.name==="string" && typeof p.id==="string");
+  } catch { /* Keep the current list if storage is unavailable. */ }
+}
 function button(label, cls, fn) {
   const b=document.createElement("button");
   b.type="button";
@@ -582,6 +588,21 @@ by("recipeStop").onclick=async()=>{
 };
 window.addEventListener("resize",()=>command("resize"));
 setInterval(()=>{if(active.id && !document.hidden && !recipeBusy)command("status");},1200);
+window.codexAuth?.onWorkspaceProfile?.((state)=>{
+  if(!state || !state.id) return;
+  if(!by("recipeReport").hidden) closeRecipeReport();
+  else if(!by("recipePage").hidden) closeRecipeSetup();
+  reloadProfilesFromStorage();
+  archived=false;
+  by("find").value="";
+  by("editor").hidden=true;
+  by("notice").textContent="";
+  active=state;
+  recent=state.id;
+  try{localStorage.setItem("capy.browser.last",recent);}catch{}
+  renderList();
+  renderState(active);
+});
 renderList();
 renderState(active);
 command("status").then(()=>{if(active.id && !authorizing) invoke("uncover").catch(()=>{});});

@@ -3,7 +3,7 @@
   "productName": "CapySwitch",
   "mainBinaryName": "CapySwitch",
   "identifier": "local.codingauth.desktop",
-  "version": "0.3.13",
+  "version": "0.3.14",
   "build": { "frontendDist": "../src/ui" },
   "app": {
     "macOSPrivateApi": true,

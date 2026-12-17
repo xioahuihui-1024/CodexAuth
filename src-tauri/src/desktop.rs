@@ -368,6 +368,16 @@ fn valid(op: &str, a: &V) -> bool {
         return false;
     }
     match op {
+        #[cfg(windows)]
+        "workspace:open" => a.as_array().is_some_and(|args| {
+            args.is_empty()
+                || (args.len() == 1
+                    && args[0].as_str().is_some_and(|id| {
+                        uuid::Uuid::parse_str(id)
+                            .is_ok_and(|u| u.get_version_num() == 4 && u.to_string() == id)
+                    }))
+        }),
+        #[cfg(not(windows))]
         "workspace:open" => a.as_array().is_some_and(Vec::is_empty),
         #[cfg(windows)]
         "workspace:action" => crate::workspace::valid(a),
@@ -483,7 +493,12 @@ async fn handle(w: &WebviewWindow, op: &str, a: V) -> Result<V> {
     match op {
         #[cfg(windows)]
         "workspace:open" => {
-            windows::show(app, "workspace")?;
+            let profile = a[0].as_str().map(str::to_owned);
+            let window = windows::show(app, "workspace")?;
+            if let Some(profile) = profile {
+                let state = crate::workspace::action(&window, json!(["open", profile])).await?;
+                let _ = windows::emit(&window, "workspace:profile", &state);
+            }
             return Ok(V::Null);
         }
         #[cfg(windows)]
@@ -965,6 +980,9 @@ mod tests {
         #[cfg(windows)]
         {
             let profile_id = uuid::Uuid::new_v4().to_string();
+            assert!(valid("workspace:open", &json!([])));
+            assert!(valid("workspace:open", &json!([&profile_id])));
+            assert!(!valid("workspace:open", &json!([&profile_id, "extra"])));
             assert!(valid(
                 "workspace:action",
                 &json!([
