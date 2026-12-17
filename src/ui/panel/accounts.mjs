@@ -1,3 +1,4 @@
+import { showPlan } from "./quota-display.mjs";
 import { menuOpen } from "./menus.mjs";
 import { createAccountList, identityLabel, node, q, setText, t } from "../shared/ui.mjs";
 import { createGauge, refreshPlan, schedulePlan } from "./planning.mjs";
@@ -23,7 +24,8 @@ function createCard(id) {
   const line = node("div", "account-name-line");
   const name = node("h3", "account-name");
   const pill = node("span", "active-pill");
-  line.append(name);
+  const plan = node("span", "tier-chip");
+  line.append(name, plan);
   const meta = node("div", "account-meta");
   const identity = node("span");
   const switched = node("span");
@@ -48,7 +50,9 @@ function createCard(id) {
     if (account.isActive && !pill.parentNode) line.append(pill);
     if (!account.isActive) pill.remove();
     const label = identityLabel(account);
-    setText(identity, [account.displayName !== label ? label : "", q.formatPlanType(account.planType)].filter(Boolean).join(" · "));
+    showPlan(plan, account);
+    setText(identity, account.displayName !== label ? label : "");
+    identity.hidden = !identity.textContent;
     identity.title = identity.textContent;
     const quota = account.quotaSnapshot;
     setText(switched, account.needsReauth ? t("需要重新登录")

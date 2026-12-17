@@ -1,5 +1,16 @@
 (function (root) {
   const messages = {
+    "全部": "All",
+    "充足": "Healthy",
+    "余量低": "Low",
+    "两个周期剩余均超过 20%，含缓存": "Both windows above 20%, including cached data",
+    "任一周期剩余不超过 20%，含已用尽": "Either window at or below 20%, including empty",
+    "缺少数据、重置待更新或登录异常": "Missing, expired or login issue",
+    "额度排序": "Quota order",
+    "默认顺序": "Default order",
+    "短周期先重置": "Session reset first",
+    "周额度先重置": "Weekly reset first",
+
     "搜索账号": "Find account",
     "无匹配账号": "No matches",
     "候选复核顺序：5 小时先重置 → 同时剩余多 → 套餐优先级 → 最低余量高。切换前联网确认，任务档位仅作建议。": "Check order: earliest 5h reset, most 5h left, plan priority, highest minimum balance. Verified online before switching. Workload is advisory.",

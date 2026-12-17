@@ -781,6 +781,14 @@ async function run() {
     await evaluate("panelFixture.notify({scope:'account-quota', id:'current', patch:{quotaSnapshot:{...panelFixture.quota,session:{usedPercent:33,windowMinutes:300}}}})");
     assert.equal(await page.textContent("#sessionPercent"), "剩余 67%");
     assert.equal(await page.textContent("#allAccountsGrid .active .all-account-meter-head strong"), "剩余 67%");
+    assert.equal(await page.textContent("#planType"), "Plus");
+    assert.equal(await page.textContent("#allAccountsGrid [data-plan=business]"), "Business");
+    await page.locator(".quota-filters button").last().click();
+    assert.equal(await page.locator("#allAccountsGrid .all-account-card:visible:not([data-group=check])").count(), 0);
+    await page.locator(".quota-filters button").first().click();
+    await page.selectOption(".quota-filters select", "session");
+    assert.equal(await page.locator("#allAccountsGrid .active").evaluate(el => el.style.order), "2147483647");
+    await page.selectOption(".quota-filters select", "");
     await capture('mac-quota');
     await evaluate("panelFixture.snapshot.platform = 'win32'; panelFixture.notify({scope: 'accounts'})"); await settle();
 

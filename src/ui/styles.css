@@ -1553,3 +1553,64 @@ html:lang(en) #mobileOpen span[lang="zh"],html:not(:lang(en)) #mobileOpen span[l
   #accountsPage .account-toolbar { flex-wrap:wrap; }
   .pace-summary { max-width:32%; }
 }
+
+/* Codex quota dashboard */
+[data-plan=plus] { --tier:#6844ce; }
+[data-plan=pro] { --tier:#a45108; }
+[data-plan=business], [data-plan=enterprise] { --tier:#00766b; }
+[data-plan=edu], [data-plan=go] { --tier:#225ab5; }
+#usagePage [data-plan], #accountList .tier-chip {
+  flex: none;
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tier,#586277);
+  background: color-mix(in srgb,currentColor 9%,white);
+  padding: 2px 8px;
+  font: 650 12px/17px system-ui;
+  border-radius: 6px;
+}
+#accountList .tier-chip { max-width: 30%; font-size: 11px; padding: 1px 6px; }
+#usagePage [data-level] { --ink:#64748b; font-variant-numeric:tabular-nums; }
+#usagePage [data-level=session] { --ink:#2364ce; }
+#usagePage [data-level=weekly] { --ink:#078071; }
+#usagePage [data-level=warn] { --ink:#ac5704; }
+#usagePage [data-level=low] { --ink:#c13546; }
+#usagePage [data-level] strong { color:var(--ink); }
+#usagePage [data-level] :is(.meter,.all-account-meter) {
+  background:color-mix(in srgb,var(--ink) 10%,white);
+  --meter-gradient:linear-gradient(100deg,var(--ink),color-mix(in srgb,var(--ink) 75%,white));
+}
+#usagePage [data-level=unknown] :is(.meter,.all-account-meter) span { visibility:hidden; }
+#usagePage .quota-card {
+  background:linear-gradient(140deg,color-mix(in srgb,var(--ink,#7153c0) 7%,white),white 75%);
+  border-radius:15px;
+}
+#usagePage .quota-card[data-level] { display:flex; flex-direction:column; justify-content:center; gap:12px; }
+#usagePage .quota-card[data-level] :is(.quota-title,p) { margin:0; }
+#usagePage .quota-card[data-level] strong { font-size:19px; }
+#usagePage .quota-card .meter { height:9px; }
+#usagePage .all-account-card.active { border-color:#8faef7; box-shadow:inset 0 3px #4475df; }
+#usagePage .active .all-account-status { color:#2556b5; }
+.quota-forecast { color:var(--muted); font-size:12px; }
+#usagePage .all-account-card { padding:12px 14px; }
+#usagePage .all-accounts-grid { row-gap:7px; }
+#usagePage .all-account-meter-row { gap:3px; }
+#usagePage .all-account-card[hidden] { display:none; }
+#usagePage .all-account-meter-row { grid-template-rows:auto 6px auto; }
+#usagePage .all-account-meter-head strong { font-size:14px; }
+.quota-filters { display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin:0 0 12px; }
+.quota-filters :is(button,select) {
+  padding:5px 10px; background:var(--surface-strong); color:var(--muted);
+  border:1px solid var(--line-soft); border-radius:9px; font:600 12px/17px system-ui; cursor:pointer;
+}
+.quota-filters select { margin-left:auto; }
+.quota-filters button[aria-pressed=true] { background:#202534; color:white; }
+.quota-filters button:disabled { opacity:.65; cursor:default; }
+.quota-filters button:not(:first-child)::before {
+  content:""; display:inline-block; width:7px; height:7px; margin-right:6px;
+  border-radius:50%; background:#149782; vertical-align:1px;
+}
+.quota-filters button:nth-child(3)::before { background:#f39528; }
+.quota-filters button:nth-child(4)::before { background:#94a3b8; }
