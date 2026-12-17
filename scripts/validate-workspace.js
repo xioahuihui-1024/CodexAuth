@@ -177,7 +177,9 @@ async function test() {
     assert.match(await page.innerText("#recipeProgress"),/first@example\.com/);
     assert.match(await page.innerText("#recipeProgress"),/2FA 验证码：123456/);
     await page.waitForSelector("#phoneChoice");
-    assert.match(await page.innerText("#phoneSkip"),/15/);
+    assert.equal(await page.innerText("#phoneSkip"),"跳过（15 秒）");
+    assert.equal(await page.innerText("#phoneContinue"),"继续登录");
+    assert.equal(await page.innerText("#phoneRetry"),"重新检查");
     await page.click("#phoneRetry");
     await page.click("#phoneContinue");
     assert.deepEqual(await page.evaluate(()=>window.__choices),[["choice0","retry"],["choice1","continue"]]);

@@ -548,7 +548,7 @@ by("recipeRun").onclick=async()=>{
   renderRecipeState(state);
   scheduleRecipePoll(100);
 };
-by("phoneContinue").textContent=l("是，去官网绑定或授权","Yes, continue manually");
+by("phoneContinue").textContent=l("继续登录","Continue sign-in");
 by("phoneRetry").textContent=l("重新检查","Check again");
 let choosing=false;
 for(const [id,choice] of [["phoneSkip","skip"],["phoneContinue","continue"],["phoneRetry","retry"]]){
@@ -569,7 +569,7 @@ for(const [id,choice] of [["phoneSkip","skip"],["phoneContinue","continue"],["ph
     }
   };
 }
-const reopenTip=l("若右侧仍是聊天首页，请点击上方按钮。正在输入验证码时请勿重开。","Use this if you still see ChatGPT home. Do not reopen while entering a code.");
+const reopenTip=l("还在聊天首页？点上方按钮。","Use this if you still see ChatGPT home. Do not reopen while entering a code.");
 by("reopenAuth").textContent=l("重新打开 Codex 登录页","Reopen Codex sign-in");
 by("reopenAuth").onclick=async()=>{
   const id=recipeState?.manualAuthorization;
@@ -593,7 +593,7 @@ function renderRecipeState(state){
   cacheAvatar(state.profileId,state.avatar);
   const prompt=state.phoneChoice;
   by("phoneChoice").hidden=!prompt || choosing || recipeStopPending;
-  if(prompt)by("phoneSkip").textContent=l(`否，跳过（${prompt.seconds} 秒）`,`No, skip (${prompt.seconds}s)`);
+  if(prompt)by("phoneSkip").textContent=l(`跳过（${prompt.seconds} 秒）`,`Skip (${prompt.seconds}s)`);
   const cur=state.current||{};
   const code=state.totp&&state.totp.code?l(`\n2FA 验证码：${state.totp.code}（约 ${state.totp.remaining} 秒后刷新）`,`\n2FA code: ${state.totp.code} (refreshes in about ${state.totp.remaining}s)`):"";
   by("recipeProgress").textContent=(cur.email||l("正在准备自动任务…","Preparing automation…"))+"\n"+(cur.message||state.message||"")+code;

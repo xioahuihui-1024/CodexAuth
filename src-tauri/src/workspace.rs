@@ -1593,9 +1593,9 @@ async fn recipe_configure(w: &WebviewWindow) -> Result<()> {
                     run.phase = RecipePhase::PhoneChoice;
                     run.deadline = now + Duration::from_secs(15);
                     run.message = if phone_ok {
-                        "未检测到已绑定的手机号。是否继续到官网手动绑定？"
+                        "未检测到绑定的手机号。继续登录 Codex 吗？"
                     } else {
-                        "手机号状态未知。是否继续到官网手动确认或绑定？"
+                        "手机号状态未知。继续登录 Codex 吗？"
                     }
                     .into();
                 }
@@ -1664,7 +1664,7 @@ async fn recipe_authorize(w: &WebviewWindow) -> Result<()> {
                         run.deadline = Instant::now()
                             + Duration::from_secs(if run.manual_phone { 300 } else { 180 });
                         run.message = if run.manual_phone {
-                            "请在右侧官网手动完成手机号验证和授权，完成后自动继续。"
+                            "请在右侧登录 Codex。如需手机验证，请手动输入验证码。"
                         } else {
                             "正在等待官方授权确认…"
                         }
