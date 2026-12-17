@@ -569,7 +569,27 @@ for(const [id,choice] of [["phoneSkip","skip"],["phoneContinue","continue"],["ph
     }
   };
 }
+const reopenTip=l("若右侧仍是聊天首页，请点击上方按钮。正在输入验证码时请勿重开。","Use this if you still see ChatGPT home. Do not reopen while entering a code.");
+by("reopenAuth").textContent=l("重新打开 Codex 登录页","Reopen Codex sign-in");
+by("reopenAuth").onclick=async()=>{
+  const id=recipeState?.manualAuthorization;
+  if(!id || !recipeBusy || recipeStopPending || by("reopenAuth").disabled)return;
+  by("reopenAuth").disabled=true;
+  try{
+    await invoke("recipe-reopen",id);
+    by("reopenHint").textContent=l("正在重新打开官方登录页…","Reopening official sign-in…");
+  }catch{
+    by("reopenHint").textContent=l("未能重新打开，请检查授权是否已结束。","Could not reopen. Check whether the request ended.");
+  }finally{
+    setTimeout(()=>{
+      by("reopenAuth").disabled=false;
+      by("reopenHint").textContent=reopenTip;
+    },3000);
+  }
+};
 function renderRecipeState(state){
+  by("manualAuth").hidden=!state.manualAuthorization || recipeStopPending;
+  if(!by("reopenAuth").disabled)by("reopenHint").textContent=reopenTip;
   cacheAvatar(state.profileId,state.avatar);
   const prompt=state.phoneChoice;
   by("phoneChoice").hidden=!prompt || choosing || recipeStopPending;

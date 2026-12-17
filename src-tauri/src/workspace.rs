@@ -67,6 +67,20 @@ struct RecipeRun {
 }
 
 impl RecipeRun {
+    fn manual_authorization(&self) -> Option<&str> {
+        if self.active()
+            && !self.stop_requested
+            && self.phase == RecipePhase::Authorize
+            && self.manual_phone
+            && self.authorize_started
+            && Instant::now() < self.deadline
+        {
+            self.config_nonce.as_deref()
+        } else {
+            None
+        }
+    }
+
     fn active(&self) -> bool {
         self.outcome == "running"
     }
@@ -105,6 +119,7 @@ fn recipe_view(run: Option<&RecipeRun>) -> V {
         "totp": if run.manual_phone || run.phase == RecipePhase::PhoneChoice { None } else { totp },
         "avatar": &run.avatar,
         "profileId": &run.current_profile_id,
+        "manualAuthorization": run.manual_authorization(),
         "phoneChoice": (run.phase == RecipePhase::PhoneChoice && !run.stop_requested).then(|| json!({
             "id": &run.config_nonce,
             "seconds": run.deadline.saturating_duration_since(Instant::now()).as_millis().div_ceil(1000),
@@ -170,7 +185,9 @@ pub fn valid(a: &V) -> bool {
         Some("open" | "delete" | "authorize" | "cancel-auth" | "auth-status") => {
             args.len() == 2 && a[1].as_str().is_some_and(valid_profile_id)
         }
-        Some("profile-avatar") => args.len() == 2 && a[1].as_str().is_some_and(valid_profile_id),
+        Some("profile-avatar" | "recipe-reopen") => {
+            args.len() == 2 && a[1].as_str().is_some_and(valid_profile_id)
+        }
         Some("phone-choice") => {
             args.len() == 3
                 && a[1].as_str().is_some_and(valid_profile_id)
@@ -562,6 +579,28 @@ pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
         Some("profile-avatar") => {
             let result = recipe_eval(w, a[1].as_str().unwrap(), &json!({"mode":"avatar"})).await;
             return Ok(result["avatar"].clone());
+        }
+        Some("recipe-reopen") => {
+            // Reuse the live request only. The renderer never supplies a login URL.
+            return main_result(w, move |_| -> Result<V> {
+                let guard = recipe_lock();
+                let run = guard
+                    .as_ref()
+                    .filter(|r| r.manual_authorization().is_some_and(|id| a[1] == id))
+                    .ok_or("本次授权已结束。")?;
+                TABS.with(|tabs| {
+                    let mut tabs = tabs.try_borrow_mut().map_err(failed)?;
+                    let auth = tabs
+                        .last_mut()
+                        .filter(|tab| run.tab_id.as_deref() == Some(tab.id.as_str()))
+                        .and_then(|tab| tab.authorization.as_mut())
+                        .ok_or("授权页不可用。")?;
+                    // The next status poll revalidates the owner, deadline and callback.
+                    auth.opened = false;
+                    Ok(V::Null)
+                })
+            })
+            .await?;
         }
         Some("phone-choice") => {
             let mut guard = recipe_lock();
@@ -1822,6 +1861,11 @@ mod tests {
         let mut run = pending();
         apply_phone_choice(&mut run, "continue", now);
         assert!(run.phase == RecipePhase::Authorize && run.manual_phone);
+        assert!(run.manual_authorization().is_none());
+        run.authorize_started = true;
+        assert_eq!(run.manual_authorization(), Some("original"));
+        run.stop_requested = true;
+        assert!(run.manual_authorization().is_none());
         let mut run = pending();
         apply_phone_choice(&mut run, "skip", now);
         assert!(run.phase == RecipePhase::PhoneSkip);
@@ -1932,6 +1976,8 @@ mod tests {
         let profile_id = uuid::Uuid::new_v4().to_string();
         assert!(valid(&json!(["open", profile_id])));
         assert!(valid(&json!(["profile-avatar", profile_id])));
+        assert!(valid(&json!(["recipe-reopen", profile_id])));
+        assert!(!valid(&json!(["recipe-reopen", HOME])));
         for choice in ["skip", "retry", "continue"] {
             assert!(valid(&json!(["phone-choice", profile_id, choice])));
         }

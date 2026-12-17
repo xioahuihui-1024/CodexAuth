@@ -26,6 +26,10 @@ async function test() {
         recipe={active:true,outcome:"running",total:3,completed:0,success:0,failed:0,current:{email:"first@example.com",message:"正在打开登录页面…"},message:"准备自动登录…",results:[],desktop,totp:{code:"123456",remaining:17}};
         return recipe;
       }
+      if(action==="recipe-reopen"){
+        window.reopened=id;
+        return null;
+      }
       if(action==="phone-choice"){
         window.__choices.push([id,profileMap]);
         return recipe;
@@ -39,6 +43,7 @@ async function test() {
         }
         window.__choices ||= [];
         if(window.__choices.length<2)return {...recipe,phoneChoice:{id:"choice"+window.__choices.length,seconds:15}};
+        if(!window.reopened){recipeTicks=2;return {...recipe,manualAuthorization:"request1"};}
         if(recipeTicks<3) return recipe;
         if(recipeTicks===3) return {...recipe,completed:1,success:1,current:{email:"second@example.com",message:"正在核验账户…"}};
         if(recipeTicks===4) return {...recipe,completed:2,success:1,failed:1,current:{email:"third@example.com",message:"正在打开专属浏览器环境…"},
@@ -176,6 +181,9 @@ async function test() {
     await page.click("#phoneRetry");
     await page.click("#phoneContinue");
     assert.deepEqual(await page.evaluate(()=>window.__choices),[["choice0","retry"],["choice1","continue"]]);
+    assert.equal(await page.innerText("#recipeStop"),"停止自动任务");
+    await page.click("#reopenAuth");
+    assert.equal(await page.evaluate(()=>window.reopened),"request1");
     assert.equal(await page.locator(".avatar img[src*='provider-codex']").count(),0);
     await page.waitForFunction(()=>{
       const failed=document.querySelector("#recipeFailed");

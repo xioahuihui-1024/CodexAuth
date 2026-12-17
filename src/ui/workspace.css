@@ -79,6 +79,8 @@ p,.hint { font-size:14px; line-height:1.85; color:#53677b; margin:0 auto 24px }
 #recipeFailed { color:#ffc1b5; font-size:11px; line-height:1.55; overflow-wrap:anywhere }
 #recipeFailed p { margin:2px 0 0 }
 #recipeStop { background:#ffffff17 }
+#reopenAuth { width:100%; background:#8ce9d4; color:#103e37 }
+#reopenHint { margin-top:5px; color:#c0dbe1; line-height:1.5 }
 body:has(#verification:not([hidden])) aside { gap:6px; overflow:auto }
 body:has(#verification:not([hidden])) :is(#find,#archives,#batch,footer) { display:none }
 body:has(#recipeStatus:not([hidden])) aside { gap:6px; overflow:auto }
