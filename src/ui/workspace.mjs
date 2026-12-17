@@ -536,6 +536,9 @@ function finishRecipe(state){
 }
 function reportConfigLines(config){
   const lines=[];
+  const phone=config.phone||{};
+  if(phone.ok===false) lines.push(l("手机号：检查失败","Phone check failed")+(phone.http?`（HTTP ${phone.http}）`:""));
+  else lines.push(phone.bound?l("手机号：已绑定","Phone: linked"):l("手机号：未绑定（无法登录 Codex）","Phone: not linked (cannot sign in to Codex)"));
   const device=config.device||{};
   lines.push(device.ok?l("设备代码登录：已开启","Device code sign-in: enabled"):l("设备代码登录：开启失败","Device code sign-in: failed")+(device.http?`（HTTP ${device.http}）`:""));
   const age=config.age||{};

@@ -42,7 +42,7 @@ async function test() {
           ]};
         recipe={...recipe,active:false,outcome:"completed",completed:3,success:2,failed:1,current:null,message:"自动登录完成：成功 2 个，失败 1 个。",
           results:[
-            {email:"first@example.com",ok:true,error:"",config:{ok:true,email:"first@example.com",device:{ok:true,enabled:true,http:200,error:""},age:{ok:true,status:"under_18",verified:false,canVerify:true,http:200,error:""},emailChange:{ok:true,eligible:true,type:"password",http:200,error:""}}},
+            {email:"first@example.com",ok:true,error:"",config:{ok:true,email:"first@example.com",device:{ok:true,enabled:true,http:200,error:""},phone:{ok:true,bound:true,http:200,error:""},age:{ok:true,status:"under_18",verified:false,canVerify:true,http:200,error:""},emailChange:{ok:true,eligible:true,type:"password",http:200,error:""}}},
             {email:"second@example.com",ok:false,error:"TOTP 验证码多次未通过或已过期。",config:null},
             {email:"third@example.com",ok:true,error:"",loginOnly:true}
           ]};
@@ -174,7 +174,7 @@ async function test() {
     assert.match(await page.innerText("#recipeReportMessage"),/成功 2 个，失败 1 个/);
     assert.equal(await page.locator(".recipe-result").count(),3);
     const report=await page.innerText("#recipeResults");
-    for(const text of ["first@example.com","second@example.com","third@example.com","设备代码登录：已开启","年龄：未满 18 岁","Persona","邮箱：当前可更换","方式：password","TOTP 验证码多次未通过","仅登录专属浏览器环境","未重新授权或切换登录"]) assert.ok(report.includes(text),text);
+    for(const text of ["first@example.com","second@example.com","third@example.com","手机号：已绑定","设备代码登录：已开启","年龄：未满 18 岁","Persona","邮箱：当前可更换","方式：password","TOTP 验证码多次未通过","仅登录专属浏览器环境","未重新授权或切换登录"]) assert.ok(report.includes(text),text);
     assert.match(await page.innerText("#recipeDesktop"),/Persistent/);
     assert.equal(await page.locator("#recipeStatus").isVisible(),false);
     assert.equal(await page.evaluate(()=>window.__lastRecipeRaw.includes("SENTINEL")),true);

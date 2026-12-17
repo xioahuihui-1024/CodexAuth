@@ -79,6 +79,7 @@ async function untilEvent(page, payload, wanted) {
 async function test() {
   const browser = await chromium.launch({ channel });
   let sessionEmail = "person@example.com";
+  let phoneBound = true;
   const apiCalls = [];
   try {
     const context = await browser.newContext({ locale: "en-US" });
@@ -107,6 +108,9 @@ async function test() {
           }
           if (url.pathname === "/backend-api/settings/account_user_setting") {
             return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true }) });
+          }
+          if (url.pathname === "/backend-api/me") {
+            return route.fulfill({ contentType: "application/json", body: JSON.stringify({ email: sessionEmail, phone_number: phoneBound ? "+15550001234" : null }) });
           }
           if (url.pathname === "/backend-api/accounts/change_email/eligibility") {
             return route.fulfill({ contentType: "application/json", body: JSON.stringify({ eligible: true, eligibility_type: "password" }) });
@@ -185,6 +189,7 @@ async function test() {
     assert.equal(configured.device.enabled, true);
     assert.deepEqual(configured.age, { ok: true, status: "under_18", verified: false, canVerify: true, http: 200, error: "" });
     assert.deepEqual(configured.emailChange, { ok: true, eligible: true, type: "password", http: 200, error: "" });
+    assert.deepEqual(configured.phone, { ok: true, bound: true, http: 200, error: "" });
     assert.equal(JSON.stringify(configured).includes(accessToken), false);
     const patch = apiCalls.find(call => call.method === "PATCH");
     assert.ok(patch);
@@ -194,6 +199,20 @@ async function test() {
     assert.equal(patch.headers["x-openai-target-path"], "/backend-api/settings/account_user_setting?feature=enable_device_code_auth&value=true");
     assert.ok(apiCalls.some(call => call.method === "GET" && call.url.endsWith("/backend-api/settings/is_adult")));
     assert.ok(apiCalls.some(call => call.method === "GET" && call.url.endsWith("/backend-api/accounts/change_email/eligibility")));
+    assert.ok(apiCalls.some(call => call.method === "GET" && call.url.endsWith("/backend-api/me")));
+
+    // A saved account without a bound phone is reported clearly so the host can stop before OAuth.
+    phoneBound = false;
+    const phoneConfig = { mode: "configure", email: "person@example.com", nonce: "configure-demo-no-phone" };
+    assert.equal((await call(page, phoneConfig)).event, "wait");
+    let withoutPhone;
+    for (let i = 0; i < 30; i++) {
+      const result = await call(page, phoneConfig);
+      if (result.event === "config_done") { withoutPhone = result.result; break; }
+      assert.equal(result.event, "wait");
+      await page.waitForTimeout(50);
+    }
+    assert.equal(withoutPhone.phone.bound, false);
 
     // OAuth consent: click Continue, never Deny.
     await page.goto("https://auth.openai.com/oauth/authorize?client_id=demo");
@@ -207,6 +226,7 @@ async function test() {
 
     // OAuth can first show an account chooser; select the card matching the email.
     await page.goto("https://auth.openai.com/oauth/choose-account");
+    assert.equal((await call(page, { ...auth, accountCooldown: true })).event, "wait");
     assert.equal((await call(page, auth)).event, "account_chosen");
     await page.waitForURL("**/oauth/authorize?client_id=demo");
     assert.equal((await call(page, auth)).event, "authorize_clicked");

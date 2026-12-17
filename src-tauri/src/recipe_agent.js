@@ -269,8 +269,10 @@ function (p) {
       const handled = handleCredentials(p, body, inputs);
       if (handled) return handled;
       if (location.hostname === "auth.openai.com") {
-        const account = chooseAccount(p.email);
-        if (account) { click(account); return { event: "account_chosen" }; }
+        if (!p.accountCooldown) {
+          const account = chooseAccount(p.email);
+          if (account) { click(account); return { event: "account_chosen" }; }
+        }
         if (/oauth|authorize|consent|log-?in|sign-?in/i.test(location.pathname + location.search)) {
           const button = consentButton();
           if (button) { click(button); return { event: "authorize_clicked" }; }
@@ -371,6 +373,14 @@ function (p) {
       http: deviceResponse.status,
       error: deviceResponse.error
     };
+    const meResponse = await call("GET", "/me");
+    const meData = meResponse.data || {};
+    const phone = {
+      ok: meResponse.ok,
+      bound: meResponse.ok && typeof meData.phone_number === "string" && meData.phone_number.length > 0,
+      http: meResponse.status,
+      error: meResponse.error
+    };
     const changeResponse = await call("GET", "/accounts/change_email/eligibility");
     const changeData = changeResponse.data || {};
     const emailChange = {
@@ -380,6 +390,6 @@ function (p) {
       http: changeResponse.status,
       error: changeResponse.error
     };
-    return { ok: true, email, age, device, emailChange };
+    return { ok: true, email, age, device, phone, emailChange };
   }
 }

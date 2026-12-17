@@ -21,6 +21,7 @@ const HOME: &str = "https://chatgpt.com/";
 const MAX_LIVE: usize = 2;
 const RECIPE_AGENT: &str = include_str!("recipe_agent.js");
 const RECIPE_COOLDOWN: Duration = Duration::from_millis(1500);
+const ACCOUNT_CHOICE_COOLDOWN: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RecipePhase {
@@ -58,6 +59,7 @@ struct RecipeRun {
     config_result: Option<V>,
     authorize_started: bool,
     last_authorize_click: Option<Instant>,
+    last_account_click: Option<Instant>,
 }
 
 impl RecipeRun {
@@ -653,6 +655,7 @@ fn recipe_reset_account(run: &mut RecipeRun) {
     run.last_action = None;
     run.challenge_since = None;
     run.last_authorize_click = None;
+    run.last_account_click = None;
 }
 
 fn recipe_after_account(run: &mut RecipeRun, now: Instant) {
@@ -991,6 +994,7 @@ async fn recipe_start(w: &WebviewWindow, input: &str, profiles: &V) -> Result<V>
         config_result: None,
         authorize_started: false,
         last_authorize_click: None,
+        last_account_click: None,
     });
     Ok(recipe_state())
 }
@@ -1433,14 +1437,30 @@ async fn recipe_configure(w: &WebviewWindow) -> Result<()> {
                 .is_some_and(|value| value.eq_ignore_ascii_case(&snapshot.2));
             if config["ok"].as_bool() == Some(true) && email_matches {
                 run.config_result = Some(config);
-                run.phase = RecipePhase::Authorize;
-                run.authorize_started = false;
-                run.last_action = None;
-                run.last_authorize_click = None;
-                run.last_totp_step = None;
-                run.totp_submits = 0;
-                run.deadline = now + Duration::from_secs(180);
-                run.message = "登录成功，正在打开官方授权页面…".into();
+                let phone_ok = run
+                    .config_result
+                    .as_ref()
+                    .is_some_and(|config| config["phone"]["ok"].as_bool() == Some(true));
+                let phone_bound = run
+                    .config_result
+                    .as_ref()
+                    .is_some_and(|config| config["phone"]["bound"].as_bool() == Some(true));
+                if !phone_ok {
+                    fail_reason = Some("无法核验手机号绑定状态，未继续导入。".into());
+                } else if !phone_bound {
+                    fail_reason =
+                        Some("该账号未绑定手机号，无法登录 Codex；环境登录已保留，未导入。".into());
+                } else {
+                    run.phase = RecipePhase::Authorize;
+                    run.authorize_started = false;
+                    run.last_action = None;
+                    run.last_authorize_click = None;
+                    run.last_account_click = None;
+                    run.last_totp_step = None;
+                    run.totp_submits = 0;
+                    run.deadline = now + Duration::from_secs(180);
+                    run.message = "登录成功，正在打开官方授权页面…".into();
+                }
             } else {
                 let code = config["error"].as_str().unwrap_or("invalid_result");
                 fail_reason = Some(format!("无法核验登录账号（{code}），未导入。"));
@@ -1479,6 +1499,7 @@ async fn recipe_authorize(w: &WebviewWindow) -> Result<()> {
             account.totp_secret.clone(),
             run.password_sent,
             run.email_submits > 0 || run.password_submits > 0 || run.totp_submits > 0,
+            run.last_account_click,
         )
     };
     let Some(tab_id) = snapshot.0 else {
@@ -1547,6 +1568,9 @@ async fn recipe_authorize(w: &WebviewWindow) -> Result<()> {
     {
         return Ok(());
     }
+    let account_cooldown = snapshot
+        .11
+        .is_some_and(|last| now.duration_since(last) < ACCOUNT_CHOICE_COOLDOWN);
     let step = unix_now() / 30;
     let totp = if snapshot.4 != Some(step) && snapshot.5 < 3 {
         crate::workspace_recipe::totp_at(&snapshot.8, unix_now()).unwrap_or_default()
@@ -1560,6 +1584,7 @@ async fn recipe_authorize(w: &WebviewWindow) -> Result<()> {
         "totp": totp,
         "afterPassword": snapshot.9,
         "attempted": snapshot.10,
+        "accountCooldown": account_cooldown,
     });
     let result = recipe_eval(w, &tab_id, &payload).await;
     let event = result["event"].as_str().unwrap_or("script_error");
@@ -1615,6 +1640,7 @@ async fn recipe_authorize(w: &WebviewWindow) -> Result<()> {
             }
             "account_chosen" => {
                 run.last_action = Some(now);
+                run.last_account_click = Some(now);
                 run.message = "已选择登录账号，等待授权确认…".into();
                 run.deadline = now + Duration::from_secs(90);
             }
