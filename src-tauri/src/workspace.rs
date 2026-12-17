@@ -1405,6 +1405,11 @@ async fn recipe_authorize(w: &WebviewWindow) -> Result<()> {
                 run.last_action = Some(now);
                 run.message = "正在完成官方授权验证…".into();
             }
+            "account_chosen" => {
+                run.last_action = Some(now);
+                run.message = "已选择登录账号，等待授权确认…".into();
+                run.deadline = now + Duration::from_secs(90);
+            }
             "help_dismissed" => {
                 run.last_action = Some(now);
                 run.message = "已关闭验证码帮助，继续授权验证…".into();

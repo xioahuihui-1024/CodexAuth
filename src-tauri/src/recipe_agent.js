@@ -227,6 +227,20 @@ function (p) {
       return /^(continue|allow|authorize|confirm|accept|approve|grant access|sign in|同意|允许|授权|确认|继续)(\s|$)/.test(text) ||
         /继续授权|确认授权|允许访问|授权访问/.test(text);
     });
+    const chooseAccount = email => {
+      const wanted = String(email || "").toLowerCase().replace(/\s+/g, "");
+      if (!wanted) return null;
+      const options = Array.from(document.querySelectorAll(
+        'button,[role="button"],a[href],[role="link"],[tabindex],li'
+      )).filter(usable).filter(el => {
+        const raw = norm(el.innerText || el.textContent).toLowerCase();
+        const compact = raw.replace(/\s+/g, "");
+        if (!compact.includes(wanted)) return false;
+        return raw.length <= wanted.length + 300;
+      });
+      options.sort((a, b) => norm(a.innerText || a.textContent).length - norm(b.innerText || b.textContent).length);
+      return options[0] || null;
+    };
 
     if (p.mode === "configure") {
       if (G.cfg && G.cfg.nonce === p.nonce) {
@@ -254,9 +268,13 @@ function (p) {
       if (dismissHelp()) return { event: "help_dismissed" };
       const handled = handleCredentials(p, body, inputs);
       if (handled) return handled;
-      if (location.hostname === "auth.openai.com" && /oauth|authorize|consent/i.test(location.pathname + location.search)) {
-        const button = consentButton();
-        if (button) { click(button); return { event: "authorize_clicked" }; }
+      if (location.hostname === "auth.openai.com") {
+        const account = chooseAccount(p.email);
+        if (account) { click(account); return { event: "account_chosen" }; }
+        if (/oauth|authorize|consent|log-?in|sign-?in/i.test(location.pathname + location.search)) {
+          const button = consentButton();
+          if (button) { click(button); return { event: "authorize_clicked" }; }
+        }
       }
       return { event: "wait", reason: "authorize" };
     }

@@ -125,6 +125,17 @@ async function test() {
             <button id="continue" onclick="this.textContent='Authorized'; this.disabled=true">Continue</button>`,
         });
       }
+      if (url.hostname === "auth.openai.com" && url.pathname === "/oauth/choose-account") {
+        return route.fulfill({
+          contentType: "text/html",
+          body: `<!doctype html><meta charset="utf-8"><title>欢迎回来</title>
+            <h1>欢迎回来</h1><p>选择一个账户以继续前往 Codex</p>
+            <button id="choose-account" onclick="location.href='/oauth/authorize?client_id=demo'">
+              <b>Linda Rodriguez</b><span>person@example.com</span>
+            </button>
+            <button id="choose-other">使用其他账户</button>`,
+        });
+      }
       return route.fulfill({ status: 404, contentType: "text/plain", body: "not found" });
     });
     const page = await context.newPage();
@@ -193,6 +204,15 @@ async function test() {
     assert.equal(await page.locator("#continue").isDisabled(), true);
     assert.equal(await page.locator("#deny").isEnabled(), true);
     assert.equal((await call(page, auth)).event, "wait");
+
+    // OAuth can first show an account chooser; select the card matching the email.
+    await page.goto("https://auth.openai.com/oauth/choose-account");
+    assert.equal((await call(page, auth)).event, "account_chosen");
+    await page.waitForURL("**/oauth/authorize?client_id=demo");
+    assert.equal((await call(page, auth)).event, "authorize_clicked");
+    await page.waitForTimeout(50);
+    assert.equal(await page.locator("#continue").innerText(), "Authorized");
+    assert.equal(await page.locator("#deny").isEnabled(), true);
 
     // An email verification page must never receive the TOTP secret's code.
     await page.goto("https://chatgpt.com/email-otp");
