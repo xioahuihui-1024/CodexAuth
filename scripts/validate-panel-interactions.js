@@ -70,6 +70,15 @@ function installFixture(appVersion, platform = "win32") {
   };
   window.clearInterval = id => { fixture.timers.delete(id); stop(id); };
   window.codexAuth = {
+    radarFeed: async key => {
+      fixture.radarCalls = (fixture.radarCalls || 0) + 1;
+      const now = Date.now();
+      const asOf = new Date(now).toISOString();
+      if (key === "bulletin") return {updated: asOf, resets: [], news: [{title:"<b>Headline</b>",time:asOf}]};
+      if (key === "history") return {asOf, items:[{model:"A", points:[[now-300000,20],[now,25]]}]};
+      if (key !== "speed" || fixture.radarOffline) throw Error("Offline");
+      return {asOf, items:[{model:"A", rate:25, codex:true}, {model:"B", rate:null, codex:false}]};
+    },
     tokenLedger: async () => {
       const rows = Array.from({length: 120}, (_, i) => {
         const d = new Date();
@@ -435,6 +444,7 @@ async function run() {
     await click("#ledgerTab");
     await page.locator(".ledger-kpis").waitFor({timeout:4000});
     assert.equal(await page.inputValue("#ledgerAccount"),"*");
+    assert.equal(await page.locator(".ledger-kpis > *").count(),7);
     assert.equal(await page.locator(".spark svg").count(),6);
     const totalCard=page.locator(".ledger-kpis .total strong");
     const expectedTotal=await page.evaluate(async () => (await codexAuth.tokenLedger()).rows.reduce((n,r)=>n+r[2]+r[4],0));
@@ -478,6 +488,19 @@ async function run() {
     await click(".ledger-modes button:last-child");
     assert.equal(await page.locator("#ledgerBody polyline").count(),1);
     await page.screenshot({path:path.join(output,"ledger-detail.png")});
+    assert.equal(await page.evaluate(() => panelFixture.radarCalls || 0),0);
+    await click("#radarTab");
+    await page.waitForSelector(".radar-plot path",{timeout:3000});
+    assert.equal(await page.locator(".radar-news span").innerText(),"<b>Headline</b>");
+    assert.equal(await page.locator("button.radar-model").count(),2);
+    await click("button.radar-model:last-child");
+    assert.equal(await page.locator(".radar-speed strong").innerText(),"—");
+    await click(".radar-filters button:last-child");
+    assert.equal(await page.locator("button.radar-model").count(),1);
+    await page.evaluate(() => {panelFixture.radarOffline=true;});
+    await click(".radar-bar button:last-child");
+    assert.match(await page.locator(".radar-lead").innerText(),/上次数据|cached/);
+    assert.equal(await page.locator(".radar-speed strong").innerText(),"25.0");
     await click("#accountsTab");
     assert.equal(await page.locator("#ledgerBody *").count(),0);
 

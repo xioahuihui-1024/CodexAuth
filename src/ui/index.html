@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./glass.css" />
     <link rel="stylesheet" href="./ledger.css" />
+    <link rel="stylesheet" href="./radar.css" />
   </head>
   <body>
     <header class="window-titlebar" aria-label="应用标题栏" data-i18n-aria-label="应用标题栏">
@@ -83,12 +84,14 @@
               账号
             </button>
             <button id="ledgerTab" class="page-tab" type="button" role="tab" aria-selected="false" data-i18n="用量">用量</button>
+            <button id="radarTab" class="page-tab" type="button" role="tab" aria-selected="false" data-i18n="雷达">雷达</button>
           </div>
           <button id="widgetBtn" class="ghost-btn" data-i18n="浮窗">浮窗</button>
           <button id="settingsBtn" class="ghost-btn" aria-haspopup="dialog" data-i18n="设置">设置</button>
         </div>
       </section>
 
+      <section id="radarPage" class="page" aria-labelledby="radarTab"></section>
       <section id="ledgerPage" class="page">
         <div class="ledger-head">
           <div class="ledger-heading"><h2 id="ledgerHeading">Token</h2><small id="ledgerChecked"></small></div>

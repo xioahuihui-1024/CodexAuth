@@ -14,6 +14,7 @@ mod preferences;
 mod processes;
 mod projects;
 mod quota;
+mod radar;
 mod recovery;
 mod schedule;
 mod services;

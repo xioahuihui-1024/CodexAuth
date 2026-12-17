@@ -129,6 +129,7 @@ pub fn background(app: &AppHandle, op: &str, a: &V, home: &Path, root: &Path) ->
                     u.path() == "/xioahuihui-1024/CodexAuth"
                         || u.path().starts_with("/xioahuihui-1024/CodexAuth/releases/")
                 }
+                Some("codexradar.com") => u.path() == "/" && u.query().is_none(),
                 Some("codexauth.toagi.cc") => u.path() == "/",
                 Some("ryanlin.me") => u.path() == "/assets/contact/wechat-qr.png",
                 Some("auth.openai.com" | "chatgpt.com") => true,
@@ -346,6 +347,7 @@ fn permitted(label: &str, op: &str) -> bool {
         | "account:delete"
         | "quota:refresh-stale"
         | "mobile:control"
+        | "radar:get"
         | "ledger:get"
         | "dashboard:all-accounts" => label == "main",
         _ => false,
@@ -361,6 +363,10 @@ fn valid(op: &str, a: &V) -> bool {
                 a[0].as_str(),
                 Some("status" | "pair" | "approve" | "revoke")
             ) && a[1].is_null()
+        }
+        "radar:get" => {
+            a.as_array().is_some_and(|v| v.len() == 1)
+                && matches!(a[0].as_str(), Some("speed" | "history" | "bulletin"))
         }
         "ledger:get" => a[0].is_boolean() && (a[1].is_null() || a[1].is_i64()),
         "updates:check" => a.as_array().is_some_and(Vec::is_empty),
@@ -457,6 +463,12 @@ async fn handle(w: &WebviewWindow, op: &str, a: V) -> Result<V> {
         return Err("操作未授权或参数错误。".into());
     }
     match op {
+        "radar:get" => {
+            let feed = string(&a[0])?.to_owned();
+            return tauri::async_runtime::spawn_blocking(move || crate::radar::fetch(&feed))
+                .await
+                .map_err(|_| "雷达暂不可用")?;
+        }
         "app:version" => return Ok(json!(env!("CARGO_PKG_VERSION"))),
         "app:open-link" | "path:open" => {
             let app = app.clone();
@@ -473,6 +485,7 @@ async fn handle(w: &WebviewWindow, op: &str, a: V) -> Result<V> {
             }
             let (kind, args) = if op == "app:open-link" {
                 let url = match string(&a[0])? {
+                    "codex-radar" => "https://codexradar.com/",
                     "website" => "https://codexauth.toagi.cc",
                     "github" => "https://github.com/xioahuihui-1024/CodexAuth",
                     "developer" => "https://ryanlin.me/assets/contact/wechat-qr.png",
@@ -872,6 +885,11 @@ mod tests {
             assert!(permitted(w, "provider:select"));
             assert!(permitted(w, "updates:check"));
         }
+        assert!(permitted("main", "radar:get"));
+        assert!(!permitted("widget", "radar:get"));
+        assert!(!valid("radar:get", &json!(["url"])));
+        assert!(!valid("radar:get", &json!(["speed", "other"])));
+        assert!(valid("radar:get", &json!(["speed"])));
         assert!(!permitted("countdown", "updates:check"));
         assert!(valid("updates:check", &json!([])));
         assert!(!valid("updates:check", &json!(["url"])));

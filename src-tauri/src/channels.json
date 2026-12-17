@@ -1,5 +1,6 @@
 {
   "mobileControl": "mobile:control",
+  "radarFeed": "radar:get",
   "tokenLedger": "ledger:get",
   "getVersion": "app:version",
   "checkForUpdates": "updates:check",

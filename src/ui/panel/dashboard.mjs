@@ -1,4 +1,5 @@
 import { t } from "../shared/ui.mjs";
+import { radarVisible } from "./radar.mjs";
 import { ledgerVisible } from "./ledger.mjs";
 import { createPoll, createRefreshQueue } from "../shared/refresh.mjs";
 import { api } from "../shared/ui.mjs";
@@ -28,6 +29,7 @@ export function wireDashboard(refreshGravity) {
   const codex = document.getElementById("codexTab");
   const gravity = document.getElementById("gravityTab");
   const ledger = document.getElementById("ledgerTab");
+  const radar = document.getElementById("radarTab");
   let useGravity = false;
   let usage = false;
   function labelTabs() {
@@ -38,20 +40,20 @@ export function wireDashboard(refreshGravity) {
   labelTabs();
   document.addEventListener("languagechange", labelTabs);
 
-  function select(nextGravity, nextUsage, requestStale = false, tokens = false) {
+  function select(nextGravity, nextUsage, requestStale = false, tokens = false, showRadar = false) {
     const providerChanged = nextGravity !== useGravity;
-    const usageChanged = nextUsage !== usage || (state.activePage === "ledger") !== tokens;
+    const usageChanged = (state.activePage === "radar") !== showRadar || nextUsage !== usage || (state.activePage === "ledger") !== tokens;
     const enter = providerChanged ? "provider" : usageChanged ? "tab" : "";
     useGravity = nextGravity;
     usage = nextUsage;
-    ledger.hidden = useGravity;
+    radar.hidden = ledger.hidden = useGravity;
     labelTabs();
-    state.activePage = tokens ? "ledger" : useGravity ? (usage ? "gravityUsage" : "gravity") : (usage ? "usage" : "accounts");
+    state.activePage = showRadar ? "radar" : tokens ? "ledger" : useGravity ? (usage ? "gravityUsage" : "gravity") : (usage ? "usage" : "accounts");
     if (providerTabs) providerTabs.dataset.provider = useGravity ? "gravity" : "codex";
-    if (pageTabs) pageTabs.dataset.tab = tokens ? "ledger" : usage ? "usage" : "accounts";
+    if (pageTabs) pageTabs.dataset.tab = showRadar ? "radar" : tokens ? "ledger" : usage ? "usage" : "accounts";
     codex.setAttribute("aria-pressed", String(!useGravity));
     gravity.setAttribute("aria-pressed", String(useGravity));
-    for (const [tab, active] of [[els.accountsTab, !usage && !tokens], [els.usageTab, usage], [ledger, tokens]]) {
+    for (const [tab, active] of [[els.accountsTab, !usage && !tokens && !showRadar], [els.usageTab, usage], [ledger, tokens], [radar, showRadar]]) {
       tab.classList.toggle("active", active);
       tab.setAttribute("aria-selected", String(active));
     }
@@ -62,6 +64,7 @@ export function wireDashboard(refreshGravity) {
       page.classList.toggle("active", active);
     }
     ledgerVisible(tokens);
+    radarVisible(showRadar);
     syncDashboardPoll();
     if (useGravity) {
       refreshGravity();
@@ -81,6 +84,7 @@ export function wireDashboard(refreshGravity) {
   codex.onclick = () => chooseProvider(false);
   gravity.onclick = () => chooseProvider(true);
   els.accountsTab.onclick = () => select(useGravity, false);
+  radar.onclick = () => select(false, false, false, false, true);
   ledger.onclick = () => select(false, false, false, true);
   els.usageTab.onclick = () => select(useGravity, true, true);
   // Native restore and the other window's selection must not echo a write.
