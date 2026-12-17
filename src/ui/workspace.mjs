@@ -51,6 +51,13 @@ function button(label, cls, fn) {
   b.onclick=fn;
   return b;
 }
+const validAvatar=value=>typeof value==="string" && value.length<=16384 && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(value);
+function cacheAvatar(id,avatar){
+  if(!validAvatar(avatar))return;
+  const profile=profiles.find(p=>p.id===id);
+  if(!profile || profile.avatar===avatar)return;
+  if(save(profiles.map(p=>p.id===id?{...p,avatar}:p)))renderList();
+}
 function renderList() {
   const list=by("list"), scroll=list.scrollTop;
   list.replaceChildren();
@@ -67,11 +74,20 @@ function renderList() {
     open.setAttribute("aria-pressed",String(current));
     const icon=document.createElement("span"), desc=document.createElement("div");
     icon.className="avatar";
-    const avatar=document.createElement("img");
-    avatar.src="./assets/provider-codex.png";
-    avatar.alt="";
-    avatar.draggable=false;
-    icon.append(avatar);
+    const local=p.name.split("@")[0];
+    const initials=local.match(/\d{2}$/)?.[0] || Array.from(local).slice(0,2).join("").toUpperCase();
+    let hash=0;
+    for(const c of p.id) hash=(Math.imul(31,hash)+c.charCodeAt(0))>>>0;
+    icon.style.setProperty("--hue",String(hash%360));
+    icon.textContent=initials;
+    if(validAvatar(p.avatar)){
+      const avatar=document.createElement("img");
+      avatar.alt="";
+      avatar.draggable=false;
+      avatar.onerror=()=>{icon.textContent=initials;};
+      avatar.src=p.avatar;
+      icon.replaceChildren(avatar);
+    }
     desc.className="desc";
     const name=document.createElement("b"), state=document.createElement("small");
     name.textContent=p.name;
@@ -281,6 +297,9 @@ async function command(op,...args) {
       try { localStorage.setItem("capy.browser.last",recent); } catch { /* Optional shortcut */ }
     }
     renderState(data);
+    if(op==="status" && data.id && data.host==="chatgpt.com" && !data.loading && !data.authorizing){
+      invoke("profile-avatar",data.id).then(value=>cacheAvatar(data.id,value)).catch(()=>{});
+    }
     if(data.authorizing && !authorizing && !stopping) lockAuth(true);
     if(authorizing) await pollAuth();
   } catch {
@@ -473,7 +492,32 @@ by("recipeRun").onclick=async()=>{
   renderRecipeState(state);
   scheduleRecipePoll(100);
 };
+by("phoneContinue").textContent=l("是，去官网绑定或授权","Yes, continue manually");
+by("phoneRetry").textContent=l("重新检查","Check again");
+let choosing=false;
+for(const [id,choice] of [["phoneSkip","skip"],["phoneContinue","continue"],["phoneRetry","retry"]]){
+  by(id).onclick=async()=>{
+    const request=recipeState?.phoneChoice;
+    if(!recipeBusy || !request || choosing || recipeStopPending)return;
+    choosing=true;
+    by("phoneChoice").inert=true;
+    try{
+      await invoke("phone-choice",request.id,choice);
+      by("phoneChoice").hidden=true;
+    }catch{
+      by("recipeProgress").textContent=l("选择未送达，请重试","Could not submit choice. Try again.");
+    }finally{
+      choosing=false;
+      by("phoneChoice").inert=false;
+      scheduleRecipePoll(50);
+    }
+  };
+}
 function renderRecipeState(state){
+  cacheAvatar(state.profileId,state.avatar);
+  const prompt=state.phoneChoice;
+  by("phoneChoice").hidden=!prompt || choosing || recipeStopPending;
+  if(prompt)by("phoneSkip").textContent=l(`否，跳过（${prompt.seconds} 秒）`,`No, skip (${prompt.seconds}s)`);
   const cur=state.current||{};
   const code=state.totp&&state.totp.code?l(`\n2FA 验证码：${state.totp.code}（约 ${state.totp.remaining} 秒后刷新）`,`\n2FA code: ${state.totp.code} (refreshes in about ${state.totp.remaining}s)`):"";
   by("recipeProgress").textContent=(cur.email||l("正在准备自动任务…","Preparing automation…"))+"\n"+(cur.message||state.message||"")+code;
@@ -537,8 +581,8 @@ function finishRecipe(state){
 function reportConfigLines(config){
   const lines=[];
   const phone=config.phone||{};
-  if(phone.ok===false) lines.push(l("手机号：检查失败","Phone check failed")+(phone.http?`（HTTP ${phone.http}）`:""));
-  else lines.push(phone.bound?l("手机号：已绑定","Phone: linked"):l("手机号：未绑定（无法登录 Codex）","Phone: not linked (cannot sign in to Codex)"));
+  if(phone.ok===false) lines.push(l("手机号：状态未知","Phone check failed")+(phone.http?`（HTTP ${phone.http}）`:""));
+  else lines.push(phone.bound?l("手机号：已绑定","Phone: linked"):l("手机号：授权前未检测到绑定","Phone: no link detected before authorization"));
   const device=config.device||{};
   lines.push(device.ok?l("设备代码登录：已开启","Device code sign-in: enabled"):l("设备代码登录：开启失败","Device code sign-in: failed")+(device.http?`（HTTP ${device.http}）`:""));
   const age=config.age||{};

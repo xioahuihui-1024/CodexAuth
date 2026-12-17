@@ -15,7 +15,7 @@
 - 登录后读取：
   - `GET /backend-api/settings/is_adult`：只读取年龄类别、是否已验证和是否可以发起验证。
   - `PATCH /backend-api/settings/account_user_setting?feature=enable_device_code_auth&value=true`：开启 Codex、Excel、PowerPoint 和 Word 的设备代码登录。
-  - `GET /backend-api/me`：只读取 `phone_number` 是否存在。未绑定手机号的账号在配置后直接失败并说明无法登录 Codex，不再打开 OAuth；结果卡片同时显示手机号绑定检查结果。
+  - `GET /backend-api/me`：只读取 `phone_number` 是否存在。未检测到绑定或字段缺失时，可跳过、重新检查或手动进入官方授权页。15 秒无操作默认跳过，按未导入计入失败。重新检查只刷新当前账号的会话与手机号状态。手动授权期间不填写验证码或点击页面，结果卡片显示授权前的检查结果。
   - `GET /backend-api/accounts/change_email/eligibility`：只检测邮箱更换资格和验证方式，不发起换绑。
 - 配置检查不阻塞官方授权导入；若设备代码、年龄或邮箱资格接口失败，结果卡片逐项显示失败原因。若登录会话无法核对为输入邮箱，则停止该账号且不导入。
 - 新账号的配置检查成功后自动调用工作区已有的「添加到 CapySwitch」逻辑：打开官方 OAuth、确认页面、接收本机回调，账号加密后加入 CapySwitch。单个账号失败时记录结果后继续下一个账号。

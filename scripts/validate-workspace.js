@@ -26,6 +26,10 @@ async function test() {
         recipe={active:true,outcome:"running",total:3,completed:0,success:0,failed:0,current:{email:"first@example.com",message:"正在打开登录页面…"},message:"准备自动登录…",results:[],desktop,totp:{code:"123456",remaining:17}};
         return recipe;
       }
+      if(action==="phone-choice"){
+        window.__choices.push([id,profileMap]);
+        return recipe;
+      }
       if(action==="recipe-status"){
         if(!recipe) throw Error("no recipe");
         recipeTicks++;
@@ -33,6 +37,8 @@ async function test() {
           recipe={...recipe,active:false,outcome:"stopped",message:"已停止自动登录。",current:null};
           return recipe;
         }
+        window.__choices ||= [];
+        if(window.__choices.length<2)return {...recipe,phoneChoice:{id:"choice"+window.__choices.length,seconds:15}};
         if(recipeTicks<3) return recipe;
         if(recipeTicks===3) return {...recipe,completed:1,success:1,current:{email:"second@example.com",message:"正在核验账户…"}};
         if(recipeTicks===4) return {...recipe,completed:2,success:1,failed:1,current:{email:"third@example.com",message:"正在打开专属浏览器环境…"},
@@ -150,6 +156,12 @@ async function test() {
     assert.equal(await page.locator("#recipePage").isVisible(),false);
     assert.match(await page.innerText("#recipeProgress"),/first@example\.com/);
     assert.match(await page.innerText("#recipeProgress"),/2FA 验证码：123456/);
+    await page.waitForSelector("#phoneChoice");
+    assert.match(await page.innerText("#phoneSkip"),/15/);
+    await page.click("#phoneRetry");
+    await page.click("#phoneContinue");
+    assert.deepEqual(await page.evaluate(()=>window.__choices),[["choice0","retry"],["choice1","continue"]]);
+    assert.equal(await page.locator(".avatar img[src*='provider-codex']").count(),0);
     await page.waitForFunction(()=>{
       const failed=document.querySelector("#recipeFailed");
       return failed && !failed.hidden && failed.textContent.includes("second@example.com") && failed.textContent.includes("TOTP 验证码多次未通过");

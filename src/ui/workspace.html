@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>CapySwitch · ChatGPT</title>
   <link rel="stylesheet" href="./workspace.css">
   <script type="module" src="./workspace.mjs"></script>
@@ -29,6 +29,11 @@
     <section id="recipeStatus" hidden>
       <b data-t="batch"></b>
       <div id="recipeProgress" role="status"></div>
+      <div id="phoneChoice" hidden>
+        <button id="phoneSkip"></button>
+        <button id="phoneContinue"></button>
+        <button id="phoneRetry"></button>
+      </div>
       <div id="recipeSummary"></div>
       <div id="recipeFailed" role="alert" hidden></div>
       <button id="recipeStop"></button>
