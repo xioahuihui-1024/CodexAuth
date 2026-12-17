@@ -830,6 +830,13 @@ async function run() {
     assert.equal(await page.isVisible('#accountsPage'),true);
     assert.equal(await page.locator('#accountList .account-card:visible').count(),1);
     assert.equal(await page.locator('#accountList .cooling:visible').count(),2);
+    await evaluate("panelFixture.notify({scope:'account-quota',id:'backup',patch:{quotaSnapshot:{...panelFixture.quota,session:{...panelFixture.quota.session,usedPercent:39},weekly:{...panelFixture.quota.weekly,usedPercent:100}}}})");
+    const paused = page.locator('#accountList .paused:visible');
+    await paused.waitFor({timeout:2000});
+    assert.match(await paused.textContent(), /61%.*周额度用尽/);
+    assert.equal(await page.locator('#accountList .cooling:visible').count(),1);
+    await evaluate("panelFixture.notify({scope:'account-quota',id:'backup',patch:{quotaSnapshot:{...panelFixture.quota,session:{...panelFixture.quota.session,usedPercent:100},weekly:{...panelFixture.quota.weekly,usedPercent:100}}}})");
+    await paused.waitFor({state:'hidden',timeout:2000});
     await click('.account-groups [data-group=all]');
     await click('#usageTab');
     await evaluate("panelFixture.notify({scope:'account-quota',id:'current',patch:{quotaSnapshot:{...panelFixture.quota,session:{usedPercent:33,windowMinutes:300}}}})");

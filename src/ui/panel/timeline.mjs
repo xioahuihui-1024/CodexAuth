@@ -65,6 +65,8 @@ export function renderTimeline(accounts, failure) {
         [g.session,g.weekly].some(w => w && (!(w.resetsAt*1000 > now) || !(q.displayRemainingPercent(w) > 2))));
     for (const w of windows) {
       if (expiry <= w.at) continue;
+      // An earlier 5h reset cannot lift an exhausted weekly limit.
+      if (w.at < v.weekly?.resetsAt * 1000 && q.displayRemainingPercent(v.weekly) === 0) continue;
       const recovery = canRecover && last === w.at && blocked.find(b => b.at === last) === w;
       events.push({...w,name,recovery,check:group==="check"});
     }
