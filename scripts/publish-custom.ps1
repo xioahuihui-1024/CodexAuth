@@ -60,7 +60,22 @@ try {
         # Sign the filename (including version) and installer digest using the local non-exportable key.
         $rsa = [Security.Cryptography.RSACng]::new([Security.Cryptography.CngKey]::Open('CapySwitch.Release.Windows.RSA3072'))
         try {
-            if ([Convert]::ToBase64String($rsa.ExportRSAPublicKey()) -cne (Get-Content ../../src-tauri/src/update-public.txt -Raw).Trim()) { throw 'Unexpected signing key' }
+            $expectedKey = (Get-Content ../../src-tauri/src/update-public.txt -Raw).Trim()
+            if ($rsa.PSObject.Methods.Name -contains 'ExportRSAPublicKey') {
+                $actualKey = [Convert]::ToBase64String($rsa.ExportRSAPublicKey())
+                if ($actualKey -cne $expectedKey) { throw 'Unexpected signing key' }
+            } else {
+                # Windows PowerShell 5.1 (.NET Framework) lacks ExportRSAPublicKey.
+                # Compare the RSA modulus parsed from the published SubjectPublicKeyInfo.
+                $modulus = [BitConverter]::ToString($rsa.ExportParameters($false).Modulus).Replace('-', '').ToLowerInvariant()
+                $keyFile = [IO.Path]::GetTempFileName()
+                try {
+                    [IO.File]::WriteAllBytes($keyFile, [Convert]::FromBase64String($expectedKey))
+                    $published = (& openssl rsa -pubin -inform DER -in $keyFile -modulus -noout 2>$null)
+                    if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect the published signing key' }
+                    if (($published -replace '^Modulus=', '').ToLowerInvariant() -cne $modulus) { throw 'Unexpected signing key' }
+                } finally { Remove-Item -LiteralPath $keyFile -Force -ErrorAction SilentlyContinue }
+            }
             $message = [Text.Encoding]::ASCII.GetBytes("$exe " + (Get-FileHash $exe).Hash.ToLowerInvariant())
             $signature = [Convert]::ToBase64String($rsa.SignData($message,'SHA256',[Security.Cryptography.RSASignaturePadding]::Pkcs1))
         } finally { $rsa.Dispose() }
