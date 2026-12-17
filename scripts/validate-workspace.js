@@ -23,7 +23,7 @@ async function test() {
         if(typeof id!=="string" || !id || id.includes("INVALID")) throw Error("第 1 行格式错误：应为 email----password----totp_secret。");
         live.length=0; auth=false; address="https://chatgpt.com/"; recipeTicks=0; window.__recipeStopRequested=false;
         const desktop={ok:true,changed:false,efforts:["low","medium","high","xhigh","persistent","max","ultra"]};
-        recipe={active:true,outcome:"running",total:3,completed:0,success:0,failed:0,current:{email:"first@example.com",message:"正在打开登录页面…"},message:"准备自动登录…",results:[],desktop};
+        recipe={active:true,outcome:"running",total:3,completed:0,success:0,failed:0,current:{email:"first@example.com",message:"正在打开登录页面…"},message:"准备自动登录…",results:[],desktop,totp:{code:"123456",remaining:17}};
         return recipe;
       }
       if(action==="recipe-status"){
@@ -145,6 +145,7 @@ async function test() {
     await page.waitForSelector("#recipeStatus",{state:"visible"});
     assert.equal(await page.locator("#recipePage").isVisible(),false);
     assert.match(await page.innerText("#recipeProgress"),/first@example\.com/);
+    assert.match(await page.innerText("#recipeProgress"),/2FA 验证码：123456/);
     assert.equal(await page.evaluate(()=>document.querySelector("#list").inert),true);
     assert.equal(await page.locator("#recipeInput").inputValue(),"");
     assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(localStorage)),/recipe-pass-SENTINEL|JBSWY3DPEHPK3PXP/);

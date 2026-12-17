@@ -475,7 +475,8 @@ by("recipeRun").onclick=async()=>{
 };
 function renderRecipeState(state){
   const cur=state.current||{};
-  by("recipeProgress").textContent=(cur.email||l("正在准备自动任务…","Preparing automation…"))+"\n"+(cur.message||state.message||"");
+  const code=state.totp&&state.totp.code?l(`\n2FA 验证码：${state.totp.code}（约 ${state.totp.remaining} 秒后刷新）`,`\n2FA code: ${state.totp.code} (refreshes in about ${state.totp.remaining}s)`):"";
+  by("recipeProgress").textContent=(cur.email||l("正在准备自动任务…","Preparing automation…"))+"\n"+(cur.message||state.message||"")+code;
   by("recipeSummary").textContent=l("进度 {0} / {1} · 成功 {2} · 失败 {3}", "Progress {0} / {1} · OK {2} · Failed {3}")
     .replace("{0}",String(state.completed)).replace("{1}",String(state.total))
     .replace("{2}",String(state.success)).replace("{3}",String(state.failed));

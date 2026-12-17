@@ -76,9 +76,15 @@ fn recipe_lock() -> std::sync::MutexGuard<'static, Option<RecipeRun>> {
 
 fn recipe_view(run: Option<&RecipeRun>) -> V {
     let Some(run) = run else {
-        return json!({"active":false,"outcome":"idle","total":0,"completed":0,"success":0,"failed":0,"current":null,"message":"","results":[],"desktop":null});
+        return json!({"active":false,"outcome":"idle","total":0,"completed":0,"success":0,"failed":0,"current":null,"message":"","results":[],"desktop":null,"totp":null});
     };
     let success = run.results.iter().filter(|row| row["ok"] == true).count();
+    let now = unix_now();
+    let totp = run
+        .current
+        .as_ref()
+        .and_then(|account| crate::workspace_recipe::totp_at(&account.totp_secret, now).ok())
+        .map(|code| json!({"code":code,"remaining":30 - now % 30}));
     json!({
         "active": run.active(),
         "outcome": run.outcome,
@@ -90,6 +96,7 @@ fn recipe_view(run: Option<&RecipeRun>) -> V {
         "message": &run.message,
         "results": &run.results,
         "desktop": &run.desktop,
+        "totp": totp,
     })
 }
 
@@ -779,6 +786,10 @@ async fn recipe_eval(w: &WebviewWindow, tab_id: &str, payload: &V) -> V {
                 .iter()
                 .find(|tab| tab.id == id)
                 .ok_or("自动任务页面已关闭。")?;
+            if tab.loading.get() {
+                let _ = tx.try_send(Ok(json!({"event":"wait","reason":"loading"}).to_string()));
+                return Ok(());
+            }
             tab.view
                 .evaluate_script_with_callback(&script, move |raw| {
                     let _ = tx.try_send(Ok(raw));
@@ -793,7 +804,7 @@ async fn recipe_eval(w: &WebviewWindow, tab_id: &str, payload: &V) -> V {
     if scheduled.is_err() {
         return json!({"event":"script_error","detail":"main_thread"});
     }
-    let received = tokio::time::timeout(Duration::from_secs(8), rx.recv()).await;
+    let received = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await;
     let Ok(Some(Ok(raw))) = received else {
         return json!({"event":"script_error","detail":"timeout"});
     };
