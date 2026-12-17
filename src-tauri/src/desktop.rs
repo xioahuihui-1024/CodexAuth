@@ -39,7 +39,7 @@ pub struct Shell {
     pub preferences: std::sync::OnceLock<V>,
     pub pending_provider: Mutex<Option<String>>,
     pub pending_settings: AtomicBool,
-    home: std::path::PathBuf,
+    pub(crate) home: std::path::PathBuf,
     pub(crate) root: std::path::PathBuf,
 }
 impl Shell {

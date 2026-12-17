@@ -5,6 +5,7 @@
 | 功能 | 从这里开始 |
 | --- | --- |
 | 主窗口初始化、状态通知、窗口显隐 | [app.mjs](../src/ui/app.mjs) |
+| Windows 工作区浏览器与固定自动登录剧本 | [workspace.mjs](../src/ui/workspace.mjs)、[workspace-automation.md](workspace-automation.md) |
 | 账号卡片、详情与操作菜单 | [accounts.mjs](../src/ui/panel/accounts.mjs)、[details.mjs](../src/ui/panel/details.mjs)、[actions.mjs](../src/ui/panel/actions.mjs) |
 | 登录、导入和导出 | [login.mjs](../src/ui/panel/login.mjs)、[transfer.mjs](../src/ui/panel/transfer.mjs) |
 | 设置、诊断与操作反馈 | [settings.mjs](../src/ui/panel/settings.mjs)、[status.mjs](../src/ui/panel/status.mjs)、[feedback.mjs](../src/ui/panel/feedback.mjs) |
@@ -25,4 +26,4 @@
 
 ## 验证
 
-`npm run verify` 检查模块依赖、语法、文案和刷新队列。`npm run test:ui` 在隔离环境中加载实际页面，验证账号操作、额度、语言、焦点与拖动。批量测试在Playwright 浏览器页面中用 100、500、1000 个模拟账号核对总览读取次数、逐行更新、卡片复用和隐私显示。`npm run smoke:tauri` 另测系统 WebView 和原生窗口通信。
+`npm run verify` 检查模块依赖、语法、文案和刷新队列。`npm run test:ui` 在隔离环境中加载实际页面，验证账号操作、额度、语言、焦点与拖动，并运行 `npm run recipe:validate` 检查工作区自动登录的模拟页面流程。批量测试在Playwright 浏览器页面中用 100、500、1000 个模拟账号核对总览读取次数、逐行更新、卡片复用和隐私显示。`npm run smoke:tauri` 另测系统 WebView 和原生窗口通信。

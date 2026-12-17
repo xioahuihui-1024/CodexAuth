@@ -26,6 +26,12 @@
       <div id="progress" role="status"></div>
       <button id="stop" data-t="stop"></button>
     </section>
+    <section id="recipeStatus" hidden>
+      <b data-t="batch"></b>
+      <div id="recipeProgress" role="status"></div>
+      <div id="recipeSummary"></div>
+      <button id="recipeStop"></button>
+    </section>
     <div id="notice" role="status"></div>
     <button id="archives" class="quiet"></button>
     <footer><strong id="live"></strong><span data-t="limit"></span></footer>
@@ -40,13 +46,22 @@
       <button id="authorize" class="primary" data-t="authorize" disabled></button>
       <button id="pause" data-action data-t="pause"></button>
     </section>
-    <section id="batchPage" hidden>
-      <h1 data-t="batch"></h1>
-      <p data-t="format"></p>
-      <textarea id="input" rows="6" aria-label="Profile names" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="32768" placeholder="Studio&#10;Personal&#10;project@example.com----"></textarea>
-      <div id="summary" role="status"></div>
-      <div id="preview"></div>
-      <div class="row"><button id="dismiss" data-t="cancel"></button><button class="primary" id="create" disabled></button></div>
+    <section id="recipePage" hidden>
+      <div id="recipeSetup">
+        <h1 data-t="batch"></h1>
+        <p data-t="recipeDetail"></p>
+        <textarea id="recipeInput" rows="7" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" maxlength="32768" aria-label="Accounts" placeholder="name@example.com----password----BASE32TOTPSECRET"></textarea>
+        <div id="recipeHint" role="status"></div>
+        <p class="recipe-note" data-t="recipeNote"></p>
+        <div class="row"><button id="recipeDismiss" data-t="cancel"></button><button class="primary" id="recipeRun" data-t="recipeRun"></button></div>
+      </div>
+      <div id="recipeReport" hidden>
+        <h1 data-t="recipeReport"></h1>
+        <p id="recipeReportMessage"></p>
+        <div id="recipeDesktop"></div>
+        <div id="recipeResults"></div>
+        <div class="row"><button class="primary" id="recipeDone" data-t="recipeDone"></button></div>
+      </div>
     </section>
     <section id="welcome">
       <div class="intro">

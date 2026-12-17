@@ -4,8 +4,11 @@ use crate::{Fail, Result};
 use serde_json::{json, Value as V};
 use std::{
     cell::{Cell, RefCell},
+    collections::{HashSet, VecDeque},
     path::Path,
     rc::Rc,
+    sync::Mutex,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{Manager, WebviewWindow};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -16,6 +19,81 @@ use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebView
 
 const HOME: &str = "https://chatgpt.com/";
 const MAX_LIVE: usize = 2;
+const RECIPE_AGENT: &str = include_str!("recipe_agent.js");
+const RECIPE_COOLDOWN: Duration = Duration::from_millis(1500);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RecipePhase {
+    Launch,
+    Login,
+    Configure,
+    Authorize,
+}
+
+struct RecipeRun {
+    queue: VecDeque<crate::workspace_recipe::Account>,
+    total: usize,
+    results: Vec<V>,
+    current: Option<crate::workspace_recipe::Account>,
+    profile_ids: VecDeque<String>,
+    current_profile_id: Option<String>,
+    tab_id: Option<String>,
+    phase: RecipePhase,
+    outcome: &'static str,
+    message: String,
+    stop_requested: bool,
+    polling: bool,
+    desktop: V,
+    deadline: Instant,
+    last_action: Option<Instant>,
+    challenge_since: Option<Instant>,
+    email_submits: u32,
+    password_submits: u32,
+    password_sent: bool,
+    totp_submits: u32,
+    last_totp_step: Option<u64>,
+    config_nonce: Option<String>,
+    config_result: Option<V>,
+    authorize_started: bool,
+    last_authorize_click: Option<Instant>,
+}
+
+impl RecipeRun {
+    fn active(&self) -> bool {
+        self.outcome == "running"
+    }
+}
+
+static RECIPE: Mutex<Option<RecipeRun>> = Mutex::new(None);
+
+fn recipe_lock() -> std::sync::MutexGuard<'static, Option<RecipeRun>> {
+    RECIPE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn recipe_view(run: Option<&RecipeRun>) -> V {
+    let Some(run) = run else {
+        return json!({"active":false,"outcome":"idle","total":0,"completed":0,"success":0,"failed":0,"current":null,"message":"","results":[],"desktop":null});
+    };
+    let success = run.results.iter().filter(|row| row["ok"] == true).count();
+    json!({
+        "active": run.active(),
+        "outcome": run.outcome,
+        "total": run.total,
+        "completed": run.results.len(),
+        "success": success,
+        "failed": run.results.len().saturating_sub(success),
+        "current": run.current.as_ref().map(|account| json!({"email":&account.email,"message":&run.message})),
+        "message": &run.message,
+        "results": &run.results,
+        "desktop": &run.desktop,
+    })
+}
+
+fn recipe_state() -> V {
+    recipe_view(recipe_lock().as_ref())
+}
 // A workspace request belongs to one live native view. No renderer can supply
 // the owner token, select a verification URL, or inspect a panel login.
 struct Authorization {
@@ -50,6 +128,11 @@ pub fn close() {
             tabs.clear()
         }
     });
+    let _ = recipe_lock().take();
+}
+
+fn valid_profile_id(id: &str) -> bool {
+    uuid::Uuid::parse_str(id).is_ok_and(|u| u.get_version_num() == 4 && u.to_string() == id)
 }
 
 pub fn valid(a: &V) -> bool {
@@ -63,13 +146,28 @@ pub fn valid(a: &V) -> bool {
                     .as_str()
                     .is_some_and(|url| url.len() <= 8192 && site(url).is_some())
         }
-        Some("open" | "authorize" | "cancel-auth" | "auth-status") => {
-            args.len() == 2
-                && a[1].as_str().is_some_and(|id| {
-                    uuid::Uuid::parse_str(id)
-                        .is_ok_and(|u| u.get_version_num() == 4 && u.to_string() == id)
+        Some("open" | "delete" | "authorize" | "cancel-auth" | "auth-status") => {
+            args.len() == 2 && a[1].as_str().is_some_and(valid_profile_id)
+        }
+        Some("recipe-start") => {
+            args.len() == 3
+                && a[1].as_str().is_some_and(|input| {
+                    !input.is_empty() && input.len() <= crate::workspace_recipe::MAX_INPUT
+                })
+                && a[2].as_array().is_some_and(|rows| {
+                    rows.len() <= crate::workspace_recipe::MAX_ACCOUNTS
+                        && rows.iter().all(|row| {
+                            row.as_object().is_some_and(|fields| {
+                                fields.len() == 2
+                                    && row["email"].as_str().is_some_and(|email| {
+                                        !email.is_empty() && email.len() <= 254
+                                    })
+                                    && row["id"].as_str().is_some_and(valid_profile_id)
+                            })
+                        })
                 })
         }
+        Some("recipe-status" | "recipe-stop") => args.len() == 1,
         Some(
             "cover" | "uncover" | "home" | "back" | "forward" | "reload" | "resize" | "status"
             | "pause",
@@ -222,14 +320,31 @@ fn secure(view: &WebView, path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn create(w: &WebviewWindow, id: &str) -> Result<Tab> {
+fn browser_base(w: &WebviewWindow) -> Result<std::path::PathBuf> {
     let shell = w.state::<crate::desktop::Shell>();
     let root = if shell.smoke || cfg!(debug_assertions) {
         shell.root.clone()
     } else {
         w.path().app_local_data_dir()?
     };
-    let base = root.join("BrowserWorkspaces");
+    Ok(root.join("BrowserWorkspaces"))
+}
+
+fn remove_profile_data(w: &WebviewWindow, id: &str) -> Result<()> {
+    let dir = browser_base(w)?.join(id);
+    for _ in 0..10 {
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => std::thread::sleep(Duration::from_millis(60)),
+        }
+    }
+    Err("无法删除环境数据，请稍后重试。".into())
+}
+
+fn create(w: &WebviewWindow, id: &str) -> Result<Tab> {
+    let shell = w.state::<crate::desktop::Shell>();
+    let base = browser_base(w)?;
     let path = base.join(id);
     std::fs::create_dir_all(&path)?;
     if path.canonicalize()? != base.canonicalize()?.join(id) {
@@ -287,10 +402,23 @@ fn create(w: &WebviewWindow, id: &str) -> Result<Tab> {
 
 fn run(w: &WebviewWindow, a: V, tabs: &mut Vec<Tab>) -> Result<V> {
     let op = a[0].as_str().unwrap();
+    if recipe_lock().as_ref().is_some_and(RecipeRun::active) && !matches!(op, "status" | "resize") {
+        return Err("请先停止自动登录任务。".into());
+    }
     if tabs.last().is_some_and(|t| t.authorization.is_some())
         && !matches!(op, "status" | "resize" | "reload")
     {
         return Err("请先完成或取消授权。".into());
+    }
+    if op == "delete" {
+        let id = a[1].as_str().unwrap();
+        if tabs.iter().any(|tab| tab.id == id) {
+            return Err("请先点击全部休眠，再删除。".into());
+        }
+        remove_profile_data(w, id)?;
+        return Ok(
+            json!({"deleted":true,"live":tabs.iter().map(|tab| &tab.id).collect::<Vec<_>>()}),
+        );
     }
     if op == "open" {
         let id = a[1].as_str().unwrap();
@@ -399,6 +527,12 @@ fn authorization_command(
 }
 
 pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
+    match a[0].as_str() {
+        Some("recipe-start") => return recipe_start(w, a[1].as_str().unwrap(), &a[2]).await,
+        Some("recipe-status") => return recipe_status(w).await,
+        Some("recipe-stop") => return recipe_stop(),
+        _ => {}
+    }
     if matches!(
         a[0].as_str(),
         Some("authorize" | "auth-status" | "cancel-auth")
@@ -467,6 +601,912 @@ pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
     rx.await.map_err(failed)?
 }
 
+fn boxed_action<'a>(
+    w: &'a WebviewWindow,
+    a: V,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<V>> + Send + 'a>> {
+    Box::pin(action(w, a))
+}
+
+async fn main_result<T: Send + 'static>(
+    w: &WebviewWindow,
+    f: impl FnOnce(&WebviewWindow) -> T + Send + 'static,
+) -> Result<T> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let window = w.clone();
+    w.run_on_main_thread(move || {
+        let _ = tx.send(f(&window));
+    })?;
+    rx.await.map_err(failed)
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0)
+}
+
+fn recipe_reset_account(run: &mut RecipeRun) {
+    run.email_submits = 0;
+    run.password_submits = 0;
+    run.password_sent = false;
+    run.totp_submits = 0;
+    run.last_totp_step = None;
+    run.config_nonce = None;
+    run.config_result = None;
+    run.authorize_started = false;
+    run.last_action = None;
+    run.challenge_since = None;
+    run.last_authorize_click = None;
+}
+
+fn recipe_after_account(run: &mut RecipeRun, now: Instant) {
+    run.tab_id = None;
+    run.current_profile_id = None;
+    run.config_nonce = None;
+    run.config_result = None;
+    run.last_action = None;
+    run.challenge_since = None;
+    if run.stop_requested {
+        run.outcome = "stopped";
+        run.message = "已停止自动登录。".into();
+        run.queue.clear();
+        run.profile_ids.clear();
+        run.current = None;
+        run.password_sent = false;
+        run.last_totp_step = None;
+        return;
+    }
+    if run.queue.is_empty() {
+        run.profile_ids.clear();
+        run.outcome = "completed";
+        let success = run.results.iter().filter(|row| row["ok"] == true).count();
+        let failed = run.results.len().saturating_sub(success);
+        run.message = format!("自动登录完成：成功 {success} 个，失败 {failed} 个。");
+        return;
+    }
+    run.phase = RecipePhase::Launch;
+    run.message = "继续下一个账号…".into();
+    run.deadline = now;
+    recipe_reset_account(run);
+}
+
+fn recipe_record_current(run: &mut RecipeRun, ok: bool, error: String, now: Instant) {
+    let Some(account) = run.current.take() else {
+        return;
+    };
+    let mut row = json!({"email":account.email,"ok":ok,"error":error});
+    if let Some(config) = run.config_result.take() {
+        row["config"] = config;
+    }
+    run.results.push(row);
+    recipe_after_account(run, now);
+}
+
+async fn recipe_drop_tab_async(w: &WebviewWindow, id: &str) -> Result<()> {
+    let id = id.to_owned();
+    let result: Result<()> =
+        main_result(w, move |window| recipe_drop_tab_sync(window, &id)).await?;
+    result
+}
+
+fn recipe_drop_tab_sync(w: &WebviewWindow, id: &str) -> Result<()> {
+    let _ = w;
+    TABS.with(|state| -> Result<()> {
+        let mut tabs = state.try_borrow_mut().map_err(failed)?;
+        if let Some(index) = tabs.iter().position(|tab| tab.id == id) {
+            let removed = tabs.remove(index);
+            let _ = removed.view.set_visible(false);
+            drop(removed);
+        }
+        Ok(())
+    })
+}
+
+async fn recipe_fail_current(w: &WebviewWindow, reason: String) {
+    let id = {
+        let mut guard = recipe_lock();
+        let Some(run) = guard.as_mut() else {
+            return;
+        };
+        if !run.active() {
+            return;
+        }
+        run.tab_id.take()
+    };
+    if let Some(id) = id {
+        let _ = recipe_drop_tab_async(w, &id).await;
+    }
+    let mut guard = recipe_lock();
+    if let Some(run) = guard.as_mut() {
+        if run.active() {
+            recipe_record_current(run, false, reason, Instant::now());
+        }
+    }
+}
+
+async fn recipe_abort(w: &WebviewWindow, reason: String) {
+    let (id, authorizing) = {
+        let mut guard = recipe_lock();
+        let Some(run) = guard.as_mut() else {
+            return;
+        };
+        if !run.active() {
+            return;
+        }
+        (run.tab_id.take(), run.authorize_started)
+    };
+    if let Some(id) = id {
+        if authorizing {
+            let _ = boxed_action(w, json!(["cancel-auth", id])).await;
+        }
+        let _ = recipe_drop_tab_async(w, &id).await;
+    }
+    let mut guard = recipe_lock();
+    if let Some(run) = guard.as_mut() {
+        if run.active() {
+            run.outcome = "failed";
+            run.message = format!("自动任务已中止：{reason}");
+            run.queue.clear();
+            run.profile_ids.clear();
+            run.current = None;
+            run.current_profile_id = None;
+            run.config_nonce = None;
+            run.config_result = None;
+            run.tab_id = None;
+            run.password_sent = false;
+        }
+    }
+}
+
+async fn recipe_eval(w: &WebviewWindow, tab_id: &str, payload: &V) -> V {
+    let script = zeroize::Zeroizing::new(format!("({})({})", RECIPE_AGENT, payload));
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<std::result::Result<String, String>>(1);
+    let tx_err = tx.clone();
+    let id = tab_id.to_owned();
+    let scheduled = w.run_on_main_thread(move || {
+        let result = TABS.with(|state| -> Result<()> {
+            let tabs = state.try_borrow().map_err(failed)?;
+            let tab = tabs
+                .iter()
+                .find(|tab| tab.id == id)
+                .ok_or("自动任务页面已关闭。")?;
+            tab.view
+                .evaluate_script_with_callback(&script, move |raw| {
+                    let _ = tx.try_send(Ok(raw));
+                })
+                .map_err(failed)?;
+            Ok(())
+        });
+        if let Err(error) = result {
+            let _ = tx_err.try_send(Err(error.message));
+        }
+    });
+    if scheduled.is_err() {
+        return json!({"event":"script_error","detail":"main_thread"});
+    }
+    let received = tokio::time::timeout(Duration::from_secs(8), rx.recv()).await;
+    let Ok(Some(Ok(raw))) = received else {
+        return json!({"event":"script_error","detail":"timeout"});
+    };
+    if raw.trim().is_empty() {
+        return json!({"event":"script_error","detail":"empty"});
+    }
+    serde_json::from_str::<V>(&raw)
+        .unwrap_or_else(|_| json!({"event":"script_error","detail":"invalid"}))
+}
+
+async fn recipe_start(w: &WebviewWindow, input: &str, profiles: &V) -> Result<V> {
+    let accounts = crate::workspace_recipe::parse_accounts(input)
+        .map_err(|error| Fail::from(error.as_str()))?;
+    let rows = profiles
+        .as_array()
+        .ok_or_else(|| Fail::from("浏览器环境列表无效。"))?;
+    if rows.len() != accounts.len() {
+        return Err("浏览器环境数量与账号数量不一致。".into());
+    }
+    let mut profile_ids = VecDeque::new();
+    let mut seen_profiles = HashSet::new();
+    for (index, (account, row)) in accounts.iter().zip(rows).enumerate() {
+        let email = row["email"].as_str().unwrap_or("").trim();
+        let id = row["id"].as_str().unwrap_or("");
+        if !email.eq_ignore_ascii_case(&account.email) {
+            return Err(Fail::from(
+                format!("第 {} 个浏览器环境与账号不匹配。", index + 1).as_str(),
+            ));
+        }
+        if !valid_profile_id(id) {
+            return Err("浏览器环境 ID 无效。".into());
+        }
+        if !seen_profiles.insert(id.to_owned()) {
+            return Err("不同账号不能共用同一个浏览器环境。".into());
+        }
+        profile_ids.push_back(id.to_owned());
+    }
+    if recipe_lock().as_ref().is_some_and(RecipeRun::active) {
+        return Err("已有自动登录任务在运行。请等待完成或先停止。".into());
+    }
+    let home = w.state::<crate::desktop::Shell>().home.clone();
+    let desktop =
+        match crate::workspace_recipe::ensure_desktop_preferences(&home.join("config.toml")) {
+            Ok(prefs) => json!({"ok":true,"changed":prefs.changed,"efforts":prefs.efforts}),
+            Err(error) => json!({"ok":false,"changed":false,"efforts":[],"error":error}),
+        };
+    let cleared = main_result(w, |window| -> Result<()> {
+        TABS.with(|state| -> Result<()> {
+            let mut tabs = state.try_borrow_mut().map_err(failed)?;
+            if tabs.last().is_some_and(|tab| tab.authorization.is_some()) {
+                return Err("请先完成或取消当前授权。".into());
+            }
+            tabs.clear();
+            if let Ok(base) = browser_base(window) {
+                if let Ok(entries) = std::fs::read_dir(base) {
+                    for entry in entries.flatten() {
+                        if entry.file_name().to_string_lossy().starts_with("auto-") {
+                            let _ = std::fs::remove_dir_all(entry.path());
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })
+    })
+    .await?;
+    cleared?;
+    let total = accounts.len();
+    let now = Instant::now();
+    *recipe_lock() = Some(RecipeRun {
+        queue: accounts.into(),
+        total,
+        results: Vec::new(),
+        current: None,
+        profile_ids,
+        current_profile_id: None,
+        tab_id: None,
+        phase: RecipePhase::Launch,
+        outcome: "running",
+        message: "准备自动登录…".into(),
+        stop_requested: false,
+        polling: false,
+        desktop,
+        deadline: now,
+        last_action: None,
+        challenge_since: None,
+        email_submits: 0,
+        password_submits: 0,
+        password_sent: false,
+        totp_submits: 0,
+        last_totp_step: None,
+        config_nonce: None,
+        config_result: None,
+        authorize_started: false,
+        last_authorize_click: None,
+    });
+    Ok(recipe_state())
+}
+
+fn recipe_stop() -> Result<V> {
+    let mut guard = recipe_lock();
+    if let Some(run) = guard.as_mut() {
+        if run.active() {
+            run.stop_requested = true;
+            run.message = "正在停止自动登录…".into();
+        }
+    }
+    Ok(recipe_view(guard.as_ref()))
+}
+
+async fn recipe_status(w: &WebviewWindow) -> Result<V> {
+    {
+        let mut guard = recipe_lock();
+        let Some(run) = guard.as_mut() else {
+            return Ok(recipe_view(None));
+        };
+        if !run.active() || run.polling {
+            return Ok(recipe_view(Some(run)));
+        }
+        run.polling = true;
+    }
+    let result = recipe_advance(w).await;
+    let failed = {
+        let mut guard = recipe_lock();
+        if let Some(run) = guard.as_mut() {
+            run.polling = false;
+        }
+        result.err().map(|error| error.message)
+    };
+    if let Some(message) = failed {
+        recipe_abort(w, message).await;
+        return Ok(recipe_state());
+    }
+    Ok(recipe_state())
+}
+
+async fn recipe_advance(w: &WebviewWindow) -> Result<()> {
+    let stop = {
+        let guard = recipe_lock();
+        let Some(run) = guard.as_ref() else {
+            return Ok(());
+        };
+        if run.active() && run.stop_requested {
+            Some((run.tab_id.clone(), run.authorize_started))
+        } else {
+            None
+        }
+    };
+    if let Some((id, authorizing)) = stop {
+        if let Some(id) = id {
+            if authorizing {
+                let _ = boxed_action(w, json!(["cancel-auth", id])).await;
+            }
+            let _ = recipe_drop_tab_async(w, &id).await;
+        }
+        let mut guard = recipe_lock();
+        if let Some(run) = guard.as_mut() {
+            if run.active() {
+                run.outcome = "stopped";
+                run.message = "已停止自动登录。".into();
+                run.queue.clear();
+                run.profile_ids.clear();
+                run.current = None;
+                run.current_profile_id = None;
+                run.config_nonce = None;
+                run.config_result = None;
+                run.tab_id = None;
+                run.password_sent = false;
+            }
+        }
+        return Ok(());
+    }
+    let phase = {
+        let guard = recipe_lock();
+        let Some(run) = guard.as_ref() else {
+            return Ok(());
+        };
+        if !run.active() {
+            return Ok(());
+        }
+        run.phase
+    };
+    match phase {
+        RecipePhase::Launch => recipe_launch(w).await,
+        RecipePhase::Login => recipe_login(w).await,
+        RecipePhase::Configure => recipe_configure(w).await,
+        RecipePhase::Authorize => recipe_authorize(w).await,
+    }
+}
+
+async fn recipe_launch(w: &WebviewWindow) -> Result<()> {
+    let id = {
+        let mut guard = recipe_lock();
+        let Some(run) = guard.as_mut() else {
+            return Ok(());
+        };
+        if !run.active() {
+            return Ok(());
+        }
+        if run.current.is_none() {
+            if let Some(account) = run.queue.pop_front() {
+                let Some(profile_id) = run.profile_ids.pop_front() else {
+                    return Err("缺少对应的浏览器环境。".into());
+                };
+                run.current = Some(account);
+                run.current_profile_id = Some(profile_id);
+                recipe_reset_account(run);
+            } else {
+                run.outcome = "completed";
+                run.message = "没有待执行的账号。".into();
+                return Ok(());
+            }
+        }
+        let Some(id) = run.current_profile_id.clone() else {
+            return Err("缺少对应的浏览器环境。".into());
+        };
+        let email = run.current.as_ref().unwrap().email.clone();
+        run.phase = RecipePhase::Launch;
+        run.message = format!("正在为 {email} 打开专属浏览器环境…");
+        run.last_action = None;
+        run.challenge_since = None;
+        id
+    };
+    let created = main_result(w, {
+        let id = id.clone();
+        move |window| -> Result<()> {
+            let tab = create(window, &id)?;
+            let setup = (|| -> Result<()> {
+                tab.view.set_bounds(bounds(window)?).map_err(failed)?;
+                tab.view.set_visible(true).map_err(failed)?;
+                Ok(())
+            })();
+            if let Err(error) = setup {
+                drop(tab);
+                return Err(error);
+            }
+            TABS.with(|state| -> Result<()> {
+                let mut tabs = state.try_borrow_mut().map_err(failed)?;
+                tabs.push(tab);
+                Ok(())
+            })?;
+            Ok(())
+        }
+    })
+    .await;
+    match created {
+        Ok(Ok(())) => {
+            let mut guard = recipe_lock();
+            if let Some(run) = guard.as_mut() {
+                if run.active() {
+                    run.tab_id = Some(id);
+                    run.phase = RecipePhase::Login;
+                    run.last_action = None;
+                    run.deadline = Instant::now() + Duration::from_secs(180);
+                    run.message = "正在打开登录页面…".into();
+                }
+            }
+        }
+        Ok(Err(error)) => {
+            recipe_fail_current(w, format!("无法打开专属浏览器环境：{}", error.message)).await;
+        }
+        Err(error) => return Err(error),
+    }
+    Ok(())
+}
+
+async fn recipe_login(w: &WebviewWindow) -> Result<()> {
+    let snapshot = {
+        let guard = recipe_lock();
+        let Some(run) = guard.as_ref() else {
+            return Ok(());
+        };
+        if !run.active() || run.phase != RecipePhase::Login {
+            return Ok(());
+        }
+        let Some(account) = run.current.as_ref() else {
+            return Ok(());
+        };
+        (
+            run.tab_id.clone(),
+            run.deadline,
+            run.last_action,
+            run.last_totp_step,
+            run.totp_submits,
+            account.email.clone(),
+            account.password.clone(),
+            account.totp_secret.clone(),
+            run.password_sent,
+            run.email_submits > 0 || run.password_submits > 0,
+        )
+    };
+    let Some(tab_id) = snapshot.0 else {
+        recipe_fail_current(w, "自动任务页面已关闭，未导入。".into()).await;
+        return Ok(());
+    };
+    let now = Instant::now();
+    if now >= snapshot.1 {
+        recipe_fail_current(w, "登录超时，未导入该账号。".into()).await;
+        return Ok(());
+    }
+    if snapshot
+        .2
+        .is_some_and(|last| now.duration_since(last) < RECIPE_COOLDOWN)
+    {
+        return Ok(());
+    }
+    let step = unix_now() / 30;
+    let totp = if snapshot.3 != Some(step) && snapshot.4 < 3 {
+        crate::workspace_recipe::totp_at(&snapshot.7, unix_now()).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let payload = json!({
+        "mode": "login",
+        "email": &snapshot.5,
+        "password": snapshot.6.as_str(),
+        "totp": totp,
+        "afterPassword": snapshot.8,
+        "attempted": snapshot.9,
+    });
+    let result = recipe_eval(w, &tab_id, &payload).await;
+    let event = result["event"].as_str().unwrap_or("script_error");
+    let mut fail_reason: Option<String> = None;
+    {
+        let mut guard = recipe_lock();
+        let Some(run) = guard.as_mut() else {
+            return Ok(());
+        };
+        if !run.active() || run.phase != RecipePhase::Login {
+            return Ok(());
+        }
+        match event {
+            "logged_in" => {
+                run.phase = RecipePhase::Configure;
+                run.config_nonce = Some(uuid::Uuid::new_v4().to_string());
+                run.config_result = None;
+                run.deadline = now + Duration::from_secs(35);
+                run.last_action = None;
+                run.challenge_since = None;
+                run.message = "登录成功，正在检查并配置账户…".into();
+            }
+            "wrong_account" => {
+                fail_reason = Some("登录后的账号与输入邮箱不一致，未继续。".into());
+            }
+            "email_otp" => {
+                fail_reason = Some("该账号要求邮箱验证码；固定流程只支持密码 + TOTP。".into());
+            }
+            "signup_required" => {
+                fail_reason = Some("页面要求创建密码或注册，未继续。".into());
+            }
+            "rejected" => {
+                let detail = result["detail"].as_str().unwrap_or("").trim();
+                fail_reason = Some(if detail.is_empty() {
+                    "登录被网站拒绝。".into()
+                } else {
+                    format!("登录被网站拒绝：{detail}")
+                });
+            }
+            "challenge" => {
+                run.challenge_since = Some(now);
+                run.deadline = now + Duration::from_secs(180);
+                run.message = "请在右侧页面完成人机验证；完成后会自动继续。".into();
+            }
+            "email_submitted" => {
+                run.email_submits += 1;
+                run.last_action = Some(now);
+                run.message = "已提交邮箱，正在等待密码登录…".into();
+                run.deadline = now + Duration::from_secs(90);
+                if run.email_submits >= 6 {
+                    fail_reason =
+                        Some("多次提交邮箱仍未进入密码登录页，账号可能不支持密码登录。".into());
+                }
+            }
+            "password_choice" => {
+                run.last_action = Some(now);
+                run.message = "已选择密码登录，正在等待密码输入…".into();
+                run.deadline = now + Duration::from_secs(60);
+            }
+            "password_submitted" => {
+                run.password_submits += 1;
+                run.password_sent = true;
+                run.last_action = Some(now);
+                run.message = "已提交密码，正在等待动态验证码…".into();
+                run.deadline = now + Duration::from_secs(90);
+                if run.password_submits >= 6 {
+                    fail_reason = Some("多次提交密码仍未通过，请检查密码或账号的登录方式。".into());
+                }
+            }
+            "totp_submitted" => {
+                run.totp_submits += 1;
+                run.last_totp_step = Some(step);
+                run.last_action = Some(now);
+                run.message = "已提交动态验证码，等待登录完成…".into();
+                run.deadline = now + Duration::from_secs(90);
+            }
+            "totp_wait" => {
+                if run.totp_submits >= 3 {
+                    fail_reason =
+                        Some("TOTP 验证码多次未通过或已过期，请检查 TOTP 密钥与系统时间。".into());
+                } else {
+                    run.message = "已提交动态验证码，等待验证结果…".into();
+                }
+            }
+            "verification_choice" => {
+                run.last_action = Some(now);
+                run.message = "已选择验证器应用，等待输入动态验证码…".into();
+            }
+            "help_dismissed" => {
+                run.last_action = Some(now);
+                run.message = "已关闭验证码帮助，继续登录…".into();
+                run.deadline = now + Duration::from_secs(90);
+            }
+            "login_clicked" => {
+                run.last_action = Some(now);
+                run.message = "正在打开登录页面…".into();
+                run.deadline = now + Duration::from_secs(90);
+            }
+            "wait" => {
+                if run.last_action.is_none() {
+                    let message = match result["reason"].as_str().unwrap_or("") {
+                        "checking_session" => "正在确认登录状态…",
+                        "loading" => "正在加载登录页面…",
+                        _ => "正在识别登录页面…",
+                    };
+                    run.message = message.into();
+                } else if run.challenge_since.is_some() {
+                    run.message = "验证已通过，继续登录…".into();
+                }
+            }
+            _ => {}
+        }
+        if event != "challenge" {
+            run.challenge_since = None;
+        }
+    }
+    if let Some(reason) = fail_reason {
+        recipe_fail_current(w, reason).await;
+    }
+    Ok(())
+}
+
+async fn recipe_configure(w: &WebviewWindow) -> Result<()> {
+    let snapshot = {
+        let guard = recipe_lock();
+        let Some(run) = guard.as_ref() else {
+            return Ok(());
+        };
+        if !run.active() || run.phase != RecipePhase::Configure {
+            return Ok(());
+        }
+        let Some(account) = run.current.as_ref() else {
+            return Ok(());
+        };
+        let Some(nonce) = run.config_nonce.clone() else {
+            return Ok(());
+        };
+        (
+            run.tab_id.clone(),
+            run.deadline,
+            account.email.clone(),
+            nonce,
+        )
+    };
+    let Some(tab_id) = snapshot.0 else {
+        recipe_fail_current(w, "自动任务页面已关闭，未导入。".into()).await;
+        return Ok(());
+    };
+    let now = Instant::now();
+    if now >= snapshot.1 {
+        recipe_fail_current(w, "账户核验超时，未导入。".into()).await;
+        return Ok(());
+    }
+    let payload = json!({
+        "mode": "configure",
+        "email": &snapshot.2,
+        "nonce": &snapshot.3,
+    });
+    let result = recipe_eval(w, &tab_id, &payload).await;
+    let event = result["event"].as_str().unwrap_or("script_error");
+    let mut fail_reason: Option<String> = None;
+    {
+        let mut guard = recipe_lock();
+        let Some(run) = guard.as_mut() else {
+            return Ok(());
+        };
+        if !run.active() || run.phase != RecipePhase::Configure {
+            return Ok(());
+        }
+        if event == "config_done" {
+            let config = result["result"].clone();
+            let email_matches = config["email"]
+                .as_str()
+                .is_some_and(|value| value.eq_ignore_ascii_case(&snapshot.2));
+            if config["ok"].as_bool() == Some(true) && email_matches {
+                run.config_result = Some(config);
+                run.phase = RecipePhase::Authorize;
+                run.authorize_started = false;
+                run.last_action = None;
+                run.last_authorize_click = None;
+                run.last_totp_step = None;
+                run.totp_submits = 0;
+                run.deadline = now + Duration::from_secs(180);
+                run.message = "登录成功，正在打开官方授权页面…".into();
+            } else {
+                let code = config["error"].as_str().unwrap_or("invalid_result");
+                fail_reason = Some(format!("无法核验登录账号（{code}），未导入。"));
+            }
+        } else if event == "script_error" && run.message.starts_with("登录成功") {
+            run.message = "正在检查账户设置…".into();
+        }
+    }
+    if let Some(reason) = fail_reason {
+        recipe_fail_current(w, reason).await;
+    }
+    Ok(())
+}
+
+async fn recipe_authorize(w: &WebviewWindow) -> Result<()> {
+    let snapshot = {
+        let guard = recipe_lock();
+        let Some(run) = guard.as_ref() else {
+            return Ok(());
+        };
+        if !run.active() || run.phase != RecipePhase::Authorize {
+            return Ok(());
+        }
+        let Some(account) = run.current.as_ref() else {
+            return Ok(());
+        };
+        (
+            run.tab_id.clone(),
+            run.authorize_started,
+            run.deadline,
+            run.last_action,
+            run.last_totp_step,
+            run.totp_submits,
+            account.email.clone(),
+            account.password.clone(),
+            account.totp_secret.clone(),
+            run.password_sent,
+            run.email_submits > 0 || run.password_submits > 0 || run.totp_submits > 0,
+        )
+    };
+    let Some(tab_id) = snapshot.0 else {
+        recipe_fail_current(w, "自动任务页面已关闭，未导入。".into()).await;
+        return Ok(());
+    };
+    let now = Instant::now();
+    if now >= snapshot.2 {
+        if snapshot.1 {
+            let _ = boxed_action(w, json!(["cancel-auth", tab_id])).await;
+        }
+        recipe_fail_current(w, "官方授权超时，未导入。".into()).await;
+        return Ok(());
+    }
+    if !snapshot.1 {
+        match boxed_action(w, json!(["authorize", tab_id])).await {
+            Ok(_) => {
+                let mut guard = recipe_lock();
+                if let Some(run) = guard.as_mut() {
+                    if run.active() && run.phase == RecipePhase::Authorize {
+                        run.authorize_started = true;
+                        run.last_action = None;
+                        run.deadline = Instant::now() + Duration::from_secs(180);
+                        run.message = "正在等待官方授权确认…".into();
+                    }
+                }
+            }
+            Err(error) => {
+                recipe_fail_current(w, format!("无法开始官方授权：{}", error.message)).await;
+            }
+        }
+        return Ok(());
+    }
+    let progress = match boxed_action(w, json!(["auth-status", tab_id])).await {
+        Ok(progress) => progress,
+        Err(error) => {
+            recipe_fail_current(w, format!("官方授权状态读取失败：{}", error.message)).await;
+            return Ok(());
+        }
+    };
+    let state = progress["state"].as_str().unwrap_or("");
+    if state == "done" {
+        let _ = boxed_action(w, json!(["cancel-auth", tab_id])).await;
+        let _ = recipe_drop_tab_async(w, &tab_id).await;
+        let mut guard = recipe_lock();
+        if let Some(run) = guard.as_mut() {
+            if run.active() && run.phase == RecipePhase::Authorize {
+                recipe_record_current(run, true, String::new(), Instant::now());
+            }
+        }
+        return Ok(());
+    }
+    if state != "waiting" && state != "starting" {
+        let _ = boxed_action(w, json!(["cancel-auth", tab_id])).await;
+        let reason = if state == "cancelled" {
+            "官方授权已取消，未导入。".to_owned()
+        } else {
+            format!("官方授权未完成（{state}），未导入。")
+        };
+        recipe_fail_current(w, reason).await;
+        return Ok(());
+    }
+    if snapshot
+        .3
+        .is_some_and(|last| now.duration_since(last) < RECIPE_COOLDOWN)
+    {
+        return Ok(());
+    }
+    let step = unix_now() / 30;
+    let totp = if snapshot.4 != Some(step) && snapshot.5 < 3 {
+        crate::workspace_recipe::totp_at(&snapshot.8, unix_now()).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let payload = json!({
+        "mode": "authorize",
+        "email": &snapshot.6,
+        "password": snapshot.7.as_str(),
+        "totp": totp,
+        "afterPassword": snapshot.9,
+        "attempted": snapshot.10,
+    });
+    let result = recipe_eval(w, &tab_id, &payload).await;
+    let event = result["event"].as_str().unwrap_or("script_error");
+    let mut fail_reason: Option<String> = None;
+    {
+        let mut guard = recipe_lock();
+        let Some(run) = guard.as_mut() else {
+            return Ok(());
+        };
+        if !run.active() || run.phase != RecipePhase::Authorize {
+            return Ok(());
+        }
+        match event {
+            "authorize_clicked" => {
+                run.last_action = Some(now);
+                run.last_authorize_click = Some(now);
+                run.message = "已确认授权，等待导入完成…".into();
+                run.deadline = now + Duration::from_secs(90);
+            }
+            "email_submitted" => {
+                run.email_submits += 1;
+                run.last_action = Some(now);
+                run.message = "官方授权要求重新验证邮箱…".into();
+                run.deadline = now + Duration::from_secs(90);
+            }
+            "password_choice" => {
+                run.last_action = Some(now);
+                run.message = "官方授权要求重新输入密码…".into();
+                run.deadline = now + Duration::from_secs(90);
+            }
+            "password_submitted" => {
+                run.password_submits += 1;
+                run.password_sent = true;
+                run.last_action = Some(now);
+                run.message = "官方授权正在验证密码…".into();
+                run.deadline = now + Duration::from_secs(90);
+            }
+            "totp_submitted" => {
+                run.totp_submits += 1;
+                run.last_totp_step = Some(step);
+                run.last_action = Some(now);
+                run.message = "官方授权正在验证动态验证码…".into();
+                run.deadline = now + Duration::from_secs(90);
+            }
+            "totp_wait" => {
+                if run.totp_submits >= 3 {
+                    fail_reason = Some("官方授权阶段的 TOTP 验证码多次未通过。".into());
+                }
+            }
+            "verification_choice" | "login_clicked" => {
+                run.last_action = Some(now);
+                run.message = "正在完成官方授权验证…".into();
+            }
+            "account_chosen" => {
+                run.last_action = Some(now);
+                run.message = "已选择登录账号，等待授权确认…".into();
+                run.deadline = now + Duration::from_secs(90);
+            }
+            "help_dismissed" => {
+                run.last_action = Some(now);
+                run.message = "已关闭验证码帮助，继续授权验证…".into();
+                run.deadline = now + Duration::from_secs(90);
+            }
+            "challenge" => {
+                run.challenge_since = Some(now);
+                run.deadline = now + Duration::from_secs(180);
+                run.message = "请在右侧页面完成人机验证；完成后会继续授权。".into();
+            }
+            "email_otp" => {
+                fail_reason = Some("官方授权要求邮箱验证码，未继续。".into());
+            }
+            "signup_required" => {
+                fail_reason = Some("官方授权页面要求创建密码或注册，未继续。".into());
+            }
+            "wrong_account" => {
+                fail_reason = Some("官方授权页面的账号与输入邮箱不一致，未继续。".into());
+            }
+            "rejected" => {
+                let detail = result["detail"].as_str().unwrap_or("").trim();
+                fail_reason = Some(if detail.is_empty() {
+                    "官方授权验证被网站拒绝。".into()
+                } else {
+                    format!("官方授权验证被网站拒绝：{detail}")
+                });
+            }
+            _ => {}
+        }
+        if event != "challenge" {
+            run.challenge_since = None;
+        }
+    }
+    if let Some(reason) = fail_reason {
+        let _ = boxed_action(w, json!(["cancel-auth", tab_id])).await;
+        recipe_fail_current(w, reason).await;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -519,15 +1559,33 @@ mod tests {
         ] {
             assert!(host(s).is_none());
         }
-        assert!(valid(&json!(["open", uuid::Uuid::new_v4().to_string()])));
+        let profile_id = uuid::Uuid::new_v4().to_string();
+        assert!(valid(&json!(["open", profile_id])));
+        let delete_id = uuid::Uuid::new_v4().to_string();
+        assert!(valid(&json!(["delete", delete_id])));
+        assert!(valid(&json!([
+            "recipe-start",
+            "a@example.com----pw----JBSWY3DPEHPK3PXP",
+            [{"email":"a@example.com","id":uuid::Uuid::new_v4().to_string()}]
+        ])));
+        assert!(valid(&json!(["recipe-status"])));
+        assert!(valid(&json!(["recipe-stop"])));
         for a in [
             json!(["open", "../other"]),
             json!(["open", HOME]),
+            json!(["delete", "not-a-uuid"]),
             json!(["status", 1]),
             json!(["login"]),
             json!(["authorize", HOME]),
             json!(["auth-status"]),
             json!(["cancel-auth", "123"]),
+            json!(["recipe-start"]),
+            json!(["recipe-start", ""]),
+            json!(["recipe-start", 7]),
+            json!(["recipe-start", "a@example.com----pw----JBSWY3DPEHPK3PXP"]),
+            json!(["recipe-start", "a@example.com----pw----JBSWY3DPEHPK3PXP", [{"email":"a@example.com","id":"bad"}]]),
+            json!(["recipe-status", 1]),
+            json!(["recipe-stop", "now"]),
             json!([]),
         ] {
             assert!(!valid(&a));

@@ -9,8 +9,10 @@ const strings = {
   detail:l("为自己的账号创建环境，在网页上完成首次登录。下次直接点击环境名称，继续使用仍然有效的登录状态。","Create a profile for your own account and sign in on the website. Select it again to reuse a valid session."),
   tip:l("登录后点击「添加到 CapySwitch」，在右侧官方页面确认授权。","Select Add to CapySwitch after signing in and confirm on the official page."),
   authorize:l("添加到 CapySwitch","Add to CapySwitch"),verify:l("官方浏览器授权","Browser authorization"),
-  stop:l("取消授权","Cancel authorization"),batch:l("批量创建环境","Create profiles"),
-  format:l("每行一个环境名或邮箱，可在末尾加 ----。请勿粘贴密码或密钥。已有环境和归档环境都会参与去重。","One label or email per line. A trailing ---- is optional. Never paste passwords or keys. Includes archived profiles in duplicate checks."),
+  stop:l("取消授权","Cancel authorization"),batch:l("批量导入账号","Import accounts"),
+  recipeDetail:l("粘贴账号，每行一个：email----password----totp_secret。密码和 TOTP 密钥只保留在本次内存中；完成后通过官网授权加密导入。","Paste accounts, one per line: email----password----totp_secret. Passwords and TOTP secrets stay in memory for this run only. Each account is imported through official authorization."),
+  recipeNote:l("每个账号会自动分配并保留一个专属浏览器环境（按邮箱命名），可在左侧重新打开，也可删除环境及网页数据。依次完成：密码 + TOTP 登录 → 开启设备代码登录 → 检查年龄与邮箱更换资格 → 官方授权导入。年龄验证若可用，需要本人完成；出现人机验证时请直接在右侧页面完成，脚本不会绕过。推理级别与 Persistent 模式是 Codex 桌面端全局设置，只需设置一次。","Each account gets its own saved browser profile, named by email. Reopen it from the left, or delete the profile together with its browsing data. Runs: password + TOTP sign-in → enable device code sign-in → check age and email-change eligibility → official authorization import. Age verification, when offered, must be completed by you. Complete any human verification directly on the right; the recipe does not bypass it. Reasoning levels and Persistent mode are global Codex desktop settings, applied once."),
+  recipeRun:l("开始执行","Start"), recipeReport:l("执行结果","Results"), recipeDone:l("完成","Done"), recipeStop:l("停止自动任务","Stop automation"),
   limit:l("最多保留两个网页。较早的页面会关闭，请先保存草稿。","Only two pages stay open. Save drafts before switching."),
   back:l("后退","Back"), forward:l("前进","Forward"), reload:l("刷新","Reload"), home:l("主页","Home"),
 };
@@ -25,6 +27,7 @@ try {
 } catch { by("notice").textContent=l("环境列表读取失败","Cannot read profile list"); }
 let active = {live:[]}, editing, archived=false, busy=false, resizePending=false;
 let pending;
+let recipeBusy=false, recipeStarting=false, recipePolling=false, recipeTimer=0, recipeStopPending=false, recipeState=null;
 let recent=localStorage.getItem("capy.browser.last");
 
 function save(next) {
@@ -89,6 +92,52 @@ function archive(profile,value){
   by("notice").textContent="";
   renderList();
 }
+function deleteProfileControl(profile){
+  const original=l("删除环境及网页数据","Delete profile and browsing data");
+  let armed=false, timer=0;
+  const deleteButton=button(original,"danger",async()=>{
+    if(busy||recipeBusy||authorizing)return;
+    if(active.live.includes(profile.id)){
+      by("notice").textContent=l("请先点击全部休眠，再删除。","Sleep all before deleting.");
+      return;
+    }
+    if(!armed){
+      armed=true;
+      deleteButton.textContent=l("再点一次确认删除","Click again to delete");
+      deleteButton.classList.add("armed");
+      timer=setTimeout(()=>{armed=false;deleteButton.textContent=original;deleteButton.classList.remove("armed");},5000);
+      return;
+    }
+    clearTimeout(timer);
+    armed=false;
+    deleteButton.disabled=true;
+    try{await invoke("delete",profile.id);}
+    catch(error){
+      deleteButton.disabled=false;
+      deleteButton.textContent=original;
+      deleteButton.classList.remove("armed");
+      by("notice").textContent=typeof error==="string"?error:(error&&error.message)||l("无法删除环境，请稍后重试。","Could not delete the profile. Try again later.");
+      return;
+    }
+    if(!save(profiles.filter(p=>p.id!==profile.id))){
+      by("notice").textContent=l("网页数据已删除，但无法更新环境列表。","Browsing data was deleted, but the profile list could not be updated.");
+      return;
+    }
+    if(recent===profile.id){
+      recent=null;
+      try{localStorage.removeItem("capy.browser.last");}catch{}
+    }
+    by("editor").hidden=true;
+    by("notice").textContent=l("已删除环境及网页数据。","Profile and browsing data deleted.");
+    if(active.id===profile.id){
+      active={live:[]};
+      renderState(active);
+    }
+    renderList();
+  });
+  deleteButton.id="delete";
+  return deleteButton;
+}
 function editor(profile) {
   editing=profile;
   by("notice").textContent="";
@@ -98,10 +147,12 @@ function editor(profile) {
   by("alias").focus();
   by("save").textContent=profile?l("保存","Save"):l("创建并打开","Open");
   by("archive")?.remove();
+  by("delete")?.remove();
   if(profile) {
     const a=button(l("归档并保留网页数据","Archive and keep data"),"",()=>archive(profile,true));
     a.id="archive";
     by("editor").append(a);
+    by("editor").append(deleteProfileControl(profile));
   }
 }
 by("alias").onpaste=e=>{
@@ -130,11 +181,12 @@ by("editor").onsubmit=e=>{
   else renderState(active);
 };
 function renderState(data){
+  if(recipeBusy) return;
   const changed=active.id!==data.id || active.live.join()!==data.live.join();
   active=data;
   if(changed) renderList();
   by("live").textContent=l("已打开 ","Open ")+data.live.length+" / 2";
-  by("welcome").hidden=!!data.id || !by("batchPage").hidden;
+  by("welcome").hidden=!!data.id;
   by("authorize").disabled=!!data.loading || !data.id || !["chatgpt.com","auth.openai.com"].includes(data.host) || !!authorizing;
   by("authorize").hidden=!!authorizing;
   by("batch").disabled=!!authorizing;
@@ -152,7 +204,7 @@ const invoke=(...args)=>window.__TAURI_INTERNALS__.invoke("bridge",{op:"workspac
 function lockAuth(value){
   authorizing=value;
   by("verification").hidden=!value;
-  for(const id of ["list","add","editor","archives","find"]) by(id).inert=value;
+  for(const id of ["list","add","editor","archives","find","batch"]) by(id).inert=value;
   renderState(active);
 }
 async function stopAuth(message){
@@ -199,6 +251,7 @@ by("stop").onclick=()=>stopAuth(l("已取消授权","Authorization cancelled"));
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollAuth();});
 
 async function command(op,...args) {
+  if(recipeBusy) return;
   if(authorizing && !["resize","status","reload"].includes(op)) return;
   if(busy){
     if(op==="resize") resizePending=true;
@@ -209,7 +262,6 @@ async function command(op,...args) {
   if(op==="open") by("notice").textContent=l("正在打开环境…","Opening profile…");
   try {
     const data=await invoke(op,...args);
-    if(op==="open" && !by("batchPage").hidden) closeBatch();
     if(op==="open") {
       by("notice").textContent="";
       recent=data.id;
@@ -249,95 +301,281 @@ for(const b of document.querySelectorAll("[data-action]")){
   b.title=strings[b.id]; b.setAttribute("aria-label",strings[b.id]);
   b.onclick=()=>command(b.id);
 }
-by("add").onclick=()=>{closeBatch();editor();};
+by("add").onclick=()=>editor();
 by("cancel").onclick=()=>{by("editor").hidden=true;by("notice").textContent="";};
 by("find").oninput=renderList;
 by("archives").onclick=()=>{archived=!archived; by("find").value=""; by("editor").hidden=true; renderList();};
-let names=[];
-function closeBatch(){
-  if (by("batchPage").hidden) return;
-  for(const id of ["list","archives","find","add","batch","authorize","address","pause","home","back","forward","reload"]) by(id).inert=false;
-  if(active.id) invoke("uncover").catch(()=>{by("notice").textContent=l("请重新打开环境。","Reopen this profile.");});
-  by("input").value="";
-  names=[];
-  by("preview").replaceChildren();
-  by("batchPage").hidden=true;
+const recipeLockIds=["list","archives","find","add","batch","authorize","address","pause","home","back","forward","reload"];
+function setRecipeModalLock(locked){
+  for(const id of recipeLockIds) by(id).inert=locked;
+  by("editor").inert=locked;
+}
+function recipeError(error){
+  return typeof error==="string"?error:(error&&error.message)||l("无法开始自动任务。","Could not start automation.");
+}
+function recipeLineCount(raw){
+  return raw.split(/\r?\n/).filter(line=>line.trim()).length;
+}
+function recipeProfilePlan(raw){
+  const previous=profiles;
+  const byEmail=new Map();
+  for(const profile of profiles){
+    const key=profile.name.trim().toLowerCase();
+    if(!byEmail.has(key)) byEmail.set(key,profile);
+  }
+  const added=[], touched=new Set(), mapping=[];
+  for(const line of raw.split(/\r?\n/)){
+    if(!line.trim()) continue;
+    const email=line.split("----")[0].trim().toLowerCase();
+    let profile=byEmail.get(email);
+    if(!profile){
+      profile={id:crypto.randomUUID(),name:email};
+      byEmail.set(email,profile);
+      added.push(profile);
+    }
+    touched.add(email);
+    mapping.push({email,id:profile.id});
+  }
+  const next=[...added,...profiles.map(profile=>touched.has(profile.name.trim().toLowerCase())?{...profile,archived:false}:profile)];
+  return {previous,next,mapping};
+}
+function updateRecipeInputHint(){
+  const count=recipeLineCount(by("recipeInput").value);
+  by("recipeHint").textContent=count?l(`已输入 ${count} 行；开始时会检查格式。`,`${count} line(s) entered; the format is checked when you start.`):"";
+}
+by("recipeInput").oninput=updateRecipeInputHint;
+async function openRecipeSetup(){
+  if(busy||recipeBusy||recipeStarting||authorizing)return;
+  if(active.id){
+    try{await invoke("cover");}
+    catch{by("notice").textContent=l("请稍后重试。","Try again later.");return;}
+  }
+  by("recipePage").hidden=false;
+  by("recipeSetup").hidden=false;
+  by("recipeReport").hidden=true;
+  by("welcome").hidden=true;
+  by("notice").textContent="";
+  by("recipeInput").value="";
+  by("recipeHint").textContent="";
+  by("recipeRun").disabled=false;
+  by("recipeReportMessage").textContent="";
+  by("recipeDesktop").textContent="";
+  by("recipeResults").replaceChildren();
+  setRecipeModalLock(true);
+  by("recipeInput").focus();
+}
+function closeRecipeSetup(){
+  if(recipeBusy||recipeStarting)return;
+  setRecipeModalLock(false);
+  by("recipePage").hidden=true;
+  by("recipeReport").hidden=true;
+  by("recipeSetup").hidden=false;
+  by("recipeHint").textContent="";
+  if(active.id) invoke("uncover").catch(()=>{});
   by("welcome").hidden=!!active.id;
 }
-function profileLabel(row){
-  const name=row.trim().replace(/(?:----\s*)+$/,"").trim();
-  if(!name || name.length>96 || /----|[|\t]|https?:\/\/|售后|质保|卡密|验证码|密钥|密码|退款|换绑|商品说明|禁止取消|2FA|[！。；：]/i.test(name)) return "";
-  if(name.includes("@")) return /^[^\s@]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(name)?name:"";
-  return name.length<=28 && /^[\p{L}\p{N}_ .+-]+$/u.test(name) ? name : "";
-}
-function preview(){
-  const seen=new Set(profiles.map(p=>p.name.toLowerCase()));
-  names=[];
-  let skipped=0,duplicate=0;
-  for(const row of by("input").value.split(/\r?\n/)){
-    if(!row.trim()) continue;
-    const name=profileLabel(row);
-    if(!name){skipped++;continue;}
-    if(seen.has(name.toLowerCase())){duplicate++;continue;}
-    seen.add(name.toLowerCase());
-    names.push(name);
-  }
-  by("summary").textContent=l("可创建 ","Ready ")+names.length+l("　重复 "," · Duplicates ")+duplicate+l("　格式不符 "," · Invalid ")+skipped;
-  by("preview").replaceChildren(...names.map(name=>{
-    const tag=document.createElement("span");tag.textContent=name;return tag;
-  }));
-  by("create").disabled=!names.length;
-  by("create").textContent=l("创建 ","Create ")+names.length+l(" 个环境"," profiles");
-}
-by("batch").onclick=async()=>{
-  if(busy || authorizing) return;
-  if(active.id){
-    try { await invoke("cover"); }
-    catch {by("notice").textContent=l("请稍后重试。","Try again later.");return;}
-  }
-  for(const id of ["list","archives","find","add","batch","authorize","address","pause","home","back","forward","reload"]) by(id).inert=true;
-  by("notice").textContent="";
-  by("editor").hidden=true;
-  by("batchPage").hidden=false;
-  by("welcome").hidden=true;
-  preview();
-  by("input").focus();
-};
-by("input").oninput=preview;
-by("input").ondrop=e=>e.preventDefault();
-by("input").onpaste=e=>{
-  e.preventDefault();
-  const raw=e.clipboardData.getData("text/plain");
-  if(raw.length>32768){
-    by("summary").textContent=l("内容过长，请分批粘贴。","Too many rows. Paste in smaller batches.");
+by("batch").onclick=openRecipeSetup;
+by("recipeDismiss").onclick=closeRecipeSetup;
+by("recipeRun").onclick=async()=>{
+  if(recipeStarting||recipeBusy||busy)return;
+  const raw=by("recipeInput").value;
+  if(!raw.trim()){
+    by("recipeHint").textContent=l("请先粘贴账号。","Paste at least one account first.");
     return;
   }
-  const lines=raw.split(/\r?\n/);
-  const safe=lines.map(line=>!line.trim()?"":profileLabel(line)||"----");
-  const field=by("input");
-  const text=safe.join("\n");
-  if(field.value.length+text.length-(field.selectionEnd-field.selectionStart)>field.maxLength){
-    by("summary").textContent=l("内容过长，请分批粘贴。","Too many rows. Paste in smaller batches.");
+  recipeStarting=true;
+  by("recipeRun").disabled=true;
+  by("recipeHint").textContent=l("正在校验并准备自动任务…","Checking and preparing the automation…");
+  const plan=recipeProfilePlan(raw);
+  if(!save(plan.next)){
+    recipeStarting=false;
+    by("recipeRun").disabled=false;
+    by("recipeHint").textContent=l("无法保存浏览器环境列表，请检查本机存储。","Could not save the browser profile list.");
     return;
   }
-  field.setRangeText(text,field.selectionStart,field.selectionEnd,"end");
-  preview();
-};
-by("dismiss").onclick=closeBatch;
-by("create").onclick=()=>{
-  preview();
-  if(!names.length) return;
-  const rows=names.map(name=>({id:crypto.randomUUID(),name}));
-  if(!save([...rows,...profiles])) return;
-  closeBatch();
-  archived=false;
+  let state;
+  try{
+    state=await invoke("recipe-start",raw,plan.mapping);
+  }catch(error){
+    save(plan.previous);
+    recipeStarting=false;
+    by("recipeRun").disabled=false;
+    by("recipeHint").textContent=recipeError(error);
+    return;
+  }
+  recipeStarting=false;
+  recipeBusy=true;
+  recipeState=state;
+  by("recipeInput").value="";
   by("find").value="";
+  archived=false;
   renderList();
-  by("list").scrollTop=0;
-  by("notice").textContent=l("已创建 ","Created ")+rows.length+l(" 个环境，点击名称打开。"," profiles. Select one to open.");
+  by("notice").textContent="";
+  by("recipePage").hidden=true;
+  by("recipeReport").hidden=true;
+  by("recipeSetup").hidden=false;
+  by("recipeStatus").hidden=false;
+  by("recipeStop").disabled=false;
+  by("recipeSummary").textContent="";
+  by("recipeProgress").textContent="";
+  document.body.classList.add("recipe-running");
+  renderRecipeState(state);
+  scheduleRecipePoll(100);
+};
+function renderRecipeState(state){
+  const cur=state.current||{};
+  by("recipeProgress").textContent=(cur.email||l("正在准备自动任务…","Preparing automation…"))+"\n"+(cur.message||state.message||"");
+  by("recipeSummary").textContent=l("进度 {0} / {1} · 成功 {2} · 失败 {3}", "Progress {0} / {1} · OK {2} · Failed {3}")
+    .replace("{0}",String(state.completed)).replace("{1}",String(state.total))
+    .replace("{2}",String(state.success)).replace("{3}",String(state.failed));
+  if(state.message&&state.message.includes("正在停止")) by("recipeStop").disabled=true;
+}
+function scheduleRecipePoll(delay){
+  clearTimeout(recipeTimer);
+  if(!recipeBusy)return;
+  recipeTimer=setTimeout(()=>{void pollRecipe();},delay);
+}
+async function pollRecipe(){
+  recipeTimer=0;
+  if(!recipeBusy||recipePolling)return;
+  recipePolling=true;
+  let state;
+  try{state=await invoke("recipe-status");}
+  catch{
+    recipePolling=false;
+    if(recipeBusy) scheduleRecipePoll(1200);
+    return;
+  }
+  recipePolling=false;
+  if(!recipeBusy)return;
+  recipeState=state;
+  if(state.active){
+    renderRecipeState(state);
+    scheduleRecipePoll(650);
+  }else finishRecipe(state);
+}
+function finishRecipe(state){
+  recipeBusy=false;
+  recipeStarting=false;
+  recipePolling=false;
+  recipeStopPending=false;
+  clearTimeout(recipeTimer);
+  recipeTimer=0;
+  document.body.classList.remove("recipe-running");
+  by("recipeStatus").hidden=true;
+  by("recipeStop").disabled=false;
+  active={live:[]};
+  renderList();
+  renderState(active);
+  renderRecipeReport(state);
+  by("recipePage").hidden=false;
+  by("recipeSetup").hidden=true;
+  by("recipeReport").hidden=false;
+  by("welcome").hidden=true;
+  invoke("uncover").catch(()=>{});
+}
+function reportConfigLines(config){
+  const lines=[];
+  const device=config.device||{};
+  lines.push(device.ok?l("设备代码登录：已开启","Device code sign-in: enabled"):l("设备代码登录：开启失败","Device code sign-in: failed")+(device.http?`（HTTP ${device.http}）`:""));
+  const age=config.age||{};
+  if(!age.ok) lines.push(l("年龄状态：检查失败","Age status: check failed")+(age.http?`（HTTP ${age.http}）`:""));
+  else{
+    let text=l("年龄：","Age: ");
+    if(age.status==="over_18") text+=l("18 岁或以上","18 or older");
+    else if(age.status==="under_18") text+=l("未满 18 岁（青少年保护）","under 18 (teen protections)");
+    else text+=l("待确认","not confirmed");
+    if(age.verified) text+=l("，已验证"," · verified");
+    if(age.canVerify) text+=l("；可发起验证，需本人完成 Persona 自拍/证件核验"," · verification available; you must complete Persona's selfie/ID check");
+    lines.push(text);
+  }
+  const email=config.emailChange||{};
+  if(!email.ok) lines.push(l("邮箱更换资格：检查失败","Email-change eligibility: check failed")+(email.http?`（HTTP ${email.http}）`:""));
+  else if(email.eligible) lines.push(l("邮箱：当前可更换","Email: change is available")+(email.type?l(`（方式：${email.type}）`,` (method: ${email.type})`):""));
+  else lines.push(l("邮箱：当前不可更换","Email: change is not available"));
+  if(config.ok===false) lines.push(l("账户配置：核验未完成","Account setup: verification incomplete")+(config.error?`：${config.error}`:""));
+  return lines;
+}
+function renderRecipeReport(state){
+  let message=state.outcome==="completed"?l("自动登录已完成","Automation completed"):state.outcome==="stopped"?l("自动登录已停止","Automation stopped"):l("自动登录已中止","Automation aborted");
+  message+=" · "+l(`成功 ${state.success} 个，失败 ${state.failed} 个`,`${state.success} succeeded, ${state.failed} failed`);
+  if(state.outcome!=="completed"&&state.message) message+=" · "+state.message;
+  by("recipeReportMessage").textContent=message;
+  const desktop=state.desktop;
+  if(desktop&&desktop.ok){
+    const required=["low","medium","high","xhigh","persistent","max","ultra"];
+    const all=Array.isArray(desktop.efforts)&&required.every(level=>desktop.efforts.includes(level));
+    by("recipeDesktop").textContent=all?l("Codex 桌面偏好：全部推理级别和 Persistent 模式已开启（全局设置，只需设置一次）。","Codex desktop preferences: all reasoning levels and Persistent mode are enabled (global, applied once)."):l("Codex 桌面偏好：已检查，但部分推理级别未启用。","Codex desktop preferences: checked, but some reasoning levels are not enabled.");
+  }else if(desktop){
+    by("recipeDesktop").textContent=l("Codex 桌面偏好未能自动设置：","Could not apply Codex desktop preferences: ")+(desktop.error||l("未知错误","unknown error"));
+  }else by("recipeDesktop").textContent="";
+  const host=by("recipeResults");
+  host.replaceChildren();
+  for(const row of state.results||[]){
+    const card=document.createElement("article");
+    card.className="recipe-result"+(row.ok?"":" bad");
+    const head=document.createElement("div");
+    head.className="result-head";
+    const mail=document.createElement("span");
+    mail.className="mail";
+    mail.textContent=row.email||"";
+    const tag=document.createElement("span");
+    tag.className="tag";
+    tag.textContent=row.ok?l("成功","Succeeded"):l("失败","Failed");
+    head.append(mail,tag);
+    card.append(head);
+    if(!row.ok&&row.error){
+      const p=document.createElement("p");
+      p.className="detail";
+      p.textContent=row.error;
+      card.append(p);
+    }
+    if(row.config){
+      const ul=document.createElement("ul");
+      for(const line of reportConfigLines(row.config)){
+        const li=document.createElement("li");
+        li.textContent=line;
+        ul.append(li);
+      }
+      card.append(ul);
+    }
+    host.append(card);
+  }
+}
+function closeRecipeReport(){
+  if(recipeBusy||recipeStarting)return;
+  setRecipeModalLock(false);
+  by("recipePage").hidden=true;
+  by("recipeReport").hidden=true;
+  by("recipeSetup").hidden=false;
+  by("recipeDesktop").textContent="";
+  by("recipeResults").replaceChildren();
+  active={live:[]};
+  renderState(active);
+  by("welcome").hidden=false;
+  command("status");
+}
+by("recipeDone").onclick=closeRecipeReport;
+by("recipeStop").onclick=async()=>{
+  if(!recipeBusy||recipeStopPending)return;
+  recipeStopPending=true;
+  by("recipeStop").disabled=true;
+  try{
+    const state=await invoke("recipe-stop");
+    recipeStopPending=false;
+    if(!recipeBusy)return;
+    recipeState=state;
+    if(state.active){
+      renderRecipeState(state);
+      scheduleRecipePoll(100);
+    }else finishRecipe(state);
+  }catch{
+    recipeStopPending=false;
+    if(recipeBusy) by("recipeStop").disabled=false;
+  }
 };
 window.addEventListener("resize",()=>command("resize"));
-setInterval(()=>{if(active.id && !document.hidden)command("status");},1200);
+setInterval(()=>{if(active.id && !document.hidden && !recipeBusy)command("status");},1200);
 renderList();
 renderState(active);
 command("status").then(()=>{if(active.id && !authorizing) invoke("uncover").catch(()=>{});});
