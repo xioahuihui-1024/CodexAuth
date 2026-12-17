@@ -60,3 +60,22 @@ p,.hint { font-size:14px; line-height:1.85; color:#53677b; margin:0 auto 24px }
 .tiles i { width:64px; height:60px; background:#5c7ad9; transform:rotate(-16deg); box-shadow:0 10px 24px #34568825; border:3px solid #ffffffbd; border-radius:14px }
 .tiles i:nth-child(2) { background:#17aa91; transform:translateY(-7px); margin:0 -22px; z-index:1 }
 .tiles i:nth-child(3) { background:#906bd2; transform:rotate(16deg) }
+
+#authorize { width:auto; padding:8px 12px; font-size:13px; white-space:nowrap }
+#authorize:enabled:hover { background:#065950 }
+#batch { color:#a8f1e2; border:1px solid #426167; padding:6px }
+#batch:hover { background:#284552 }
+#verification { background:#203b46; border:1px solid #40706d; padding:12px; border-radius:13px; display:grid; gap:7px; font-size:12px }
+#verification b { color:#98f4dd; font-size:14px }
+#deviceCode { overflow-wrap:anywhere; font:600 19px Consolas,monospace; letter-spacing:1px; color:white; user-select:text }
+#expires { color:#c6d5e4; font-size:12px }
+#stop { background:#ffffff17 }
+#batchPage { display:flex; flex-direction:column; gap:15px; padding:clamp(20px,4vw,60px); min-height:0; overflow:auto; background:#f6f8fb }
+#batchPage p,#batchPage h1 { margin:0 }
+#input { border:1px solid #ccd8e2; border-radius:14px; padding:16px; min-height:110px; resize:vertical; font:14px/1.7 Consolas,monospace }
+#preview { display:flex; gap:8px; flex-wrap:wrap; max-height:240px; overflow:auto; flex-shrink:0 }
+#preview span { color:#166657; background:#ddf4ef; border-radius:7px; padding:6px 12px; overflow-wrap:anywhere }
+#batchPage .row { margin-top:auto; justify-content:flex-end }
+#batchPage .row button { flex:none; font-size:14px; min-width:100px }
+body:has(#verification:not([hidden])) aside { gap:6px; overflow:auto }
+body:has(#verification:not([hidden])) :is(#find,#archives,#batch,footer) { display:none }

@@ -12,6 +12,7 @@
   <aside>
     <header><img src="./assets/codex-monochrome.svg" width="32" alt="">CapySwitch</header>
     <button id="add"><span>＋</span> <b data-t="add"></b></button>
+    <button id="batch" data-t="batch"></button>
     <input type="search" id="find" autocomplete="off">
     <div class="label"><b data-t="profiles"></b><span id="count"></span></div>
     <nav id="list"></nav>
@@ -20,6 +21,13 @@
       <input id="alias" required maxlength="28" autocomplete="off" spellcheck="false">
       <div class="row"><button type="button" id="cancel" data-t="cancel"></button><button class="primary" id="save"></button></div>
     </form>
+    <section id="verification" hidden>
+      <b data-t="verify"></b>
+      <div id="progress" role="status"></div>
+      <strong id="deviceCode" hidden></strong>
+      <small id="expires"></small>
+      <button id="stop" data-t="stop"></button>
+    </section>
     <div id="notice" role="status"></div>
     <button id="archives" class="quiet"></button>
     <footer><strong id="live"></strong><span data-t="limit"></span></footer>
@@ -31,7 +39,16 @@
       <button id="reload" data-action>↻</button>
       <button id="home" data-action>⌂</button>
       <div id="address"><i></i><span id="host">ChatGPT</span><b id="current"></b></div>
+      <button id="authorize" class="primary" data-t="authorize" disabled></button>
       <button id="pause" data-action data-t="pause"></button>
+    </section>
+    <section id="batchPage" hidden>
+      <h1 data-t="batch"></h1>
+      <p data-t="format"></p>
+      <textarea id="input" rows="6" aria-label="Profile names" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="32768" placeholder="Studio&#10;Personal&#10;project@example.com----"></textarea>
+      <div id="summary" role="status"></div>
+      <div id="preview"></div>
+      <div class="row"><button id="dismiss" data-t="cancel"></button><button class="primary" id="create" disabled></button></div>
     </section>
     <section id="welcome">
       <div class="intro">

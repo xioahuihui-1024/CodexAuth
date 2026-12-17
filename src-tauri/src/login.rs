@@ -75,6 +75,7 @@ pub struct Login {
     label: String,
     target: Option<String>,
     manual_browser: bool,
+    pub(crate) workspace: Option<String>,
     device: bool,
     user_code: String,
     url: String,
@@ -96,6 +97,22 @@ impl Login {
             return Err("设备码不可用".into());
         }
         Ok(json!({"url":self.link()?, "code":self.user_code}))
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn workspace_progress(&self, show_code: bool) -> Result<V> {
+        let mut progress = json!({"state":self.status["state"]});
+        if self.status["state"] == "waiting" {
+            if self.workspace.is_none() || !self.device || self.link()? != crate::workspace::DEVICE
+            {
+                return Err("设备码不可用".into());
+            }
+            progress["remaining"] = json!((self.deadline - ms()).max(0) / 1000);
+            if show_code {
+                progress["code"] = self.device_info()?["code"].clone();
+            }
+        }
+        Ok(progress)
     }
 
     pub fn busy(&self) -> bool {
@@ -150,6 +167,7 @@ impl Core {
         }
         self.login = Login {
             id: self.login.id,
+            workspace: self.login.workspace.take(),
             status: json!({"state":state,"message":message}),
             ..Default::default()
         };
@@ -226,8 +244,11 @@ impl Core {
         self.login.status =
             json!({"state":"waiting","canCancel":true,"canOpen":true,"reauthLabel":label});
         if device {
-            self.login.status =
-                json!({"state":"waiting","canCancel":true,"deviceRequest":self.login.id});
+            self.login.status = if self.login.workspace.is_some() {
+                json!({"state":"waiting","canCancel":true,"inWorkspace":true})
+            } else {
+                json!({"state":"waiting","canCancel":true,"deviceRequest":self.login.id})
+            };
         } else if !self.login.manual_browser {
             let _ = self.reopen();
         }
@@ -274,6 +295,7 @@ impl Core {
             .save_batch(vec![(auth, self.login.label.clone(), !same, false)], false)?;
         self.login = Login {
             id: self.login.id,
+            workspace: self.login.workspace.take(),
             status: json!({"state":"done","reauthMismatch":mismatch,"alreadyActive":same}),
             ..Default::default()
         };
@@ -302,6 +324,27 @@ mod tests {
         assert!(!l.status.to_string().contains("TEST-ONLY"));
         l.deadline = ms();
         assert!(l.device_info().is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn workspace_shows_code_only_for_the_official_device_page() {
+        let mut l = Login {
+            dir: Some(tempfile::tempdir().unwrap()),
+            device: true,
+            status: json!({"state":"waiting"}),
+            deadline: ms() + 300000,
+            workspace: Some("test".into()),
+            user_code: "TEST-ONLY".into(),
+            url: crate::workspace::DEVICE.into(),
+            ..Default::default()
+        };
+        assert_eq!(l.workspace_progress(true).unwrap()["code"], "TEST-ONLY");
+        assert!(l.workspace_progress(false).unwrap()["code"].is_null());
+        l.url.push_str("?next=external");
+        assert!(l.workspace_progress(true).is_err());
+        l.status = json!({"state":"done"});
+        assert_eq!(l.workspace_progress(true).unwrap(), json!({"state":"done"}));
     }
 
     #[test]

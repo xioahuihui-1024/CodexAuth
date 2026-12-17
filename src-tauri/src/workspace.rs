@@ -14,9 +14,23 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use windows::core::{Interface, PWSTR};
 use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
+pub(crate) const DEVICE: &str = "https://auth.openai.com/codex/device";
 const HOME: &str = "https://chatgpt.com/";
 const MAX_LIVE: usize = 2;
+// A workspace request belongs to one live native view. No renderer can supply
+// the owner token, select a verification URL, or inspect a panel login.
+struct Device {
+    owner: String,
+    engine: crate::engine::Engine,
+}
+impl Drop for Device {
+    fn drop(&mut self) {
+        self.engine
+            .send("workspace-device-cancel", json!([self.owner]));
+    }
+}
 struct Tab {
+    device: Option<Device>,
     id: String,
     view: WebView,
     blocked: Rc<Cell<bool>>,
@@ -42,16 +56,17 @@ pub fn valid(a: &V) -> bool {
         return false;
     };
     match a[0].as_str() {
-        Some("open") => {
+        Some("open" | "authorize" | "cancel-auth" | "auth-status") => {
             args.len() == 2
                 && a[1].as_str().is_some_and(|id| {
                     uuid::Uuid::parse_str(id)
                         .is_ok_and(|u| u.get_version_num() == 4 && u.to_string() == id)
                 })
         }
-        Some("home" | "back" | "forward" | "reload" | "resize" | "status" | "pause") => {
-            args.len() == 1
-        }
+        Some(
+            "cover" | "uncover" | "home" | "back" | "forward" | "reload" | "resize" | "status"
+            | "pause",
+        ) => args.len() == 1,
         _ => false,
     }
 }
@@ -169,6 +184,7 @@ fn create(w: &WebviewWindow, id: &str) -> Result<Tab> {
         view.load_url(HOME).map_err(failed)?;
     }
     Ok(Tab {
+        device: None,
         id: id.to_owned(),
         view,
         blocked,
@@ -178,6 +194,11 @@ fn create(w: &WebviewWindow, id: &str) -> Result<Tab> {
 
 fn run(w: &WebviewWindow, a: V, tabs: &mut Vec<Tab>) -> Result<V> {
     let op = a[0].as_str().unwrap();
+    if tabs.last().is_some_and(|t| t.device.is_some())
+        && !matches!(op, "status" | "resize" | "reload")
+    {
+        return Err("请先完成或取消授权。".into());
+    }
     if op == "open" {
         let id = a[1].as_str().unwrap();
         if tabs.last().is_none_or(|t| t.id != id) {
@@ -205,6 +226,7 @@ fn run(w: &WebviewWindow, a: V, tabs: &mut Vec<Tab>) -> Result<V> {
         tabs.clear();
     } else if let Some(t) = tabs.last() {
         match op {
+            "cover" | "uncover" => t.view.set_visible(op == "uncover").map_err(failed)?,
             "home" => t.view.load_url(HOME).map_err(failed)?,
             "reload" => t.view.reload().map_err(failed)?,
             "back" if t.view.can_go_back().unwrap_or(false) => t.view.go_back().map_err(failed)?,
@@ -220,12 +242,67 @@ fn run(w: &WebviewWindow, a: V, tabs: &mut Vec<Tab>) -> Result<V> {
     };
     Ok(
         json!({"id":t.id,"live":tabs.iter().map(|t|&t.id).collect::<Vec<_>>(),
-        "host":t.view.url().ok().and_then(|s|host(&s)),"blocked":t.blocked.get(),"loading":t.loading.get(),
+        "authorizing":t.device.is_some(), "host":t.view.url().ok().and_then(|s|host(&s)),"blocked":t.blocked.get(),"loading":t.loading.get(),
         "back":t.view.can_go_back().unwrap_or(false),"forward":t.view.can_go_forward().unwrap_or(false)}),
     )
 }
 
+type Reply = tokio::sync::oneshot::Receiver<std::result::Result<V, String>>;
+fn device_command(w: &WebviewWindow, a: &V, tab: Option<&mut Tab>) -> Result<Reply> {
+    let tab = tab.filter(|t| a[1] == t.id).ok_or("请重新选择环境。")?;
+    let url = tab.view.url().unwrap_or_default();
+    if a[0] == "authorize" {
+        if tab.device.is_some()
+            || tab.loading.get()
+            || !matches!(
+                host(&url).as_deref(),
+                Some("chatgpt.com" | "auth.openai.com")
+            )
+        {
+            return Err("请先在当前环境登录 ChatGPT。".into());
+        }
+        let engine = w.state::<crate::engine::Engine>().inner().clone();
+        let owner = uuid::Uuid::new_v4().to_string();
+        tab.view.load_url(DEVICE).map_err(failed)?;
+        let reply = engine.request("workspace-device-start", json!([owner]));
+        tab.device = Some(Device { owner, engine });
+        return Ok(reply);
+    }
+    let device = tab.device.as_ref().ok_or("授权已结束。")?;
+    if a[0] == "cancel-auth" {
+        let reply = device
+            .engine
+            .request("workspace-device-cancel", json!([device.owner]));
+        tab.device = None;
+        return Ok(reply);
+    }
+    // The verification page can redirect to a sign-in challenge on the same
+    // origin. Never pass the code to the remote view or append it to a URL.
+    let show_code = host(&url).as_deref() == Some("auth.openai.com") && !tab.loading.get();
+    Ok(device
+        .engine
+        .request("workspace-device-status", json!([device.owner, show_code])))
+}
+
 pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
+    if matches!(
+        a[0].as_str(),
+        Some("authorize" | "auth-status" | "cancel-auth")
+    ) {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let window = w.clone();
+        w.run_on_main_thread(move || {
+            let result = TABS.with(|t| {
+                device_command(&window, &a, t.try_borrow_mut().map_err(failed)?.last_mut())
+            });
+            let _ = tx.send(result);
+        })?;
+        let response = rx.await.map_err(failed)??;
+        return response
+            .await
+            .map_err(failed)?
+            .map_err(|e| Fail::from(e.as_str()));
+    }
     let (tx, rx) = tokio::sync::oneshot::channel();
     let window = w.clone();
     w.run_on_main_thread(move || {
@@ -265,6 +342,9 @@ mod tests {
             json!(["open", HOME]),
             json!(["status", 1]),
             json!(["login"]),
+            json!(["authorize", DEVICE]),
+            json!(["auth-status"]),
+            json!(["cancel-auth", "123"]),
             json!([]),
         ] {
             assert!(!valid(&a));
