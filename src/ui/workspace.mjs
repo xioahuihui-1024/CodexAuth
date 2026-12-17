@@ -3,6 +3,7 @@ const english = localStorage.getItem("codexauth.language") === "en";
 document.documentElement.lang = english ? "en" : "zh-CN";
 const l = (zh,en) => english ? en : zh;
 const strings = {
+  vault:l("登录凭据","Saved logins"),external:l("用系统浏览器登录","Use default browser"),
   add:l("新建环境","New profile"), profiles:l("浏览器环境","Profiles"),
   alias:l("环境名称","Profile name"), cancel:l("取消","Cancel"), pause:l("全部休眠","Sleep all"),
   title:l("每个账号，一个独立环境","A separate space for each account"),
@@ -276,6 +277,8 @@ function lockAuth(value){
   authAttempt++;
   authorizing=value;
   by("verification").hidden=!value;
+  by("externalLogin").disabled=true;
+  by("externalMsg").textContent="";
   for(const id of ["list","add","editor","archives","find","batch"]) by(id).inert=value;
   renderState(active);
 }
@@ -299,6 +302,7 @@ async function pollAuth(){
     if(attempt!==authAttempt) return;
     if(!authorizing || stopping) return;
     if(result.state==="waiting"){
+      if(!by("externalLogin").hasAttribute("aria-busy"))by("externalLogin").disabled=false;
       const time=Number.isInteger(result.seconds)?l(" 剩余 "+result.seconds+" 秒"," "+result.seconds+"s left"):"";
       by("progress").textContent=l("请在右侧手动完成手机号验证（如有）并确认授权。","Complete any phone verification and confirm on the right.")+time;
     }else if(result.state==="done"){
@@ -316,6 +320,26 @@ async function pollAuth(){
   }
   finally {polling=false;}
 }
+function externalLogin(button, output, request){
+  button.onclick=async()=>{
+    const id=request();
+    if(!id || button.disabled)return;
+    button.disabled=true;
+    button.setAttribute("aria-busy","true");
+    output.textContent=l("正在打开系统浏览器…","Opening browser…");
+    try{
+      await invoke("external-login",id);
+      if(request()===id)output.textContent=l("请在系统浏览器核对邮箱并完成登录。此窗口保持打开。","Confirm the email and sign in in your browser. Keep this window open.");
+    }catch{
+      if(request()===id)output.textContent=l("无法打开，请检查默认浏览器或重新发起授权。","Check your default browser or restart authorization.");
+    }finally{
+      button.removeAttribute("aria-busy");
+      button.disabled=!request();
+    }
+  };
+}
+externalLogin(by("externalLogin"),by("externalMsg"),()=>authorizing&&!stopping?active.id:null);
+externalLogin(by("externalManual"),by("manualMsg"),()=>recipeBusy&&!recipeStopPending?recipeState?.manualAuthorization:null);
 by("authorize").onclick=async()=>{
   if(authorizing || !active.id || busy) return;
   by("notice").textContent="";
@@ -393,7 +417,7 @@ by("find").onkeydown=event=>{
   if(event.key==="Enter" && by("list").childElementCount===1)by("list").querySelector(".select")?.click();
 };
 by("archives").onclick=()=>{archived=!archived; by("find").value=""; by("editor").hidden=true; renderList();};
-const recipeLockIds=["list","archives","find","add","batch","authorize","address","pause","home","back","forward","reload"];
+const recipeLockIds=["list","archives","find","add","batch","vault","authorize","address","pause","home","back","forward","reload"];
 function setRecipeModalLock(locked){
   for(const id of recipeLockIds) by(id).inert=locked;
   by("editor").inert=locked;
@@ -427,9 +451,35 @@ function recipeProfilePlan(raw){
   const next=[...added,...profiles.map(profile=>touched.has(profile.name.trim().toLowerCase())?{...profile,archived:false}:profile)];
   return {previous,next,mapping};
 }
+let vaultRevision=0;
+const vaultSearch=by("vaultSearch");
+vaultSearch.placeholder=l("搜索邮箱","Search email");
+vaultSearch.setAttribute("aria-label",vaultSearch.placeholder);
+function filterVault(){
+  const query=vaultSearch.value.trim().toLowerCase();
+  const entries=by("credentialList").querySelectorAll(".credential-entry");
+  let count=0;
+  for(const entry of entries){
+    entry.hidden=!entry.querySelector("summary").textContent.toLowerCase().includes(query);
+    if(entry.hidden)entry.open=false;
+    else count++;
+  }
+  by("vaultEmpty").hidden=!entries.length || count>0;
+  by("vaultEmpty").textContent=l("没有匹配的已保存凭据。仅通过官方授权添加的账号不会自动保存密码。","No matching saved login. Browser authorization alone does not save a password.");
+}
+vaultSearch.oninput=filterVault;
+function clearVault(){
+  vaultRevision++;
+  by("credentialPanel").open=false;
+  by("credentialList").replaceChildren();
+  vaultSearch.value="";
+  by("vaultEmpty").hidden=true;
+}
 async function loadSavedCredentials(){
+  const revision=++vaultRevision;
   const host=by("credentialList");
   const data=await invoke("credentials-list");
+  if(revision!==vaultRevision || !by("credentialPanel").open)return;
   host.replaceChildren();
   const rows=Array.isArray(data.credentials)?data.credentials:[];
   if(!rows.length){
@@ -456,9 +506,10 @@ async function loadSavedCredentials(){
     }
     host.append(entry);
   }
+  filterVault();
 }
 by("credentialPanel").addEventListener("toggle",()=>{
-  if(!by("credentialPanel").open) return;
+  if(!by("credentialPanel").open){clearVault();return;}
   loadSavedCredentials().catch(()=>{
     by("credentialList").textContent=l("无法读取本机登录凭据。","Could not read saved sign-in credentials.");
   });
@@ -468,7 +519,7 @@ function updateRecipeInputHint(){
   by("recipeHint").textContent=count?l(`已输入 ${count} 行；开始时会检查格式。`,`${count} line(s) entered; the format is checked when you start.`):"";
 }
 by("recipeInput").oninput=updateRecipeInputHint;
-async function openRecipeSetup(){
+async function openRecipeSetup(vaultOnly=false){
   if(busy||recipeBusy||recipeStarting||authorizing)return;
   if(active.id){
     try{await invoke("cover");}
@@ -481,13 +532,15 @@ async function openRecipeSetup(){
   by("notice").textContent="";
   by("recipeInput").value="";
   by("recipeHint").textContent="";
-  if(by("credentialPanel").open) loadSavedCredentials().catch(()=>{});
+  by("recipeSetup").classList.toggle("vault-only",vaultOnly);
+  by("recipeDismiss").textContent=vaultOnly?l("返回","Back"):strings.cancel;
+  by("credentialPanel").open=vaultOnly;
   by("recipeRun").disabled=false;
   by("recipeReportMessage").textContent="";
   by("recipeDesktop").textContent="";
   by("recipeResults").replaceChildren();
   setRecipeModalLock(true);
-  by("recipeInput").focus();
+  (vaultOnly?vaultSearch:by("recipeInput")).focus();
 }
 function closeRecipeSetup(){
   if(recipeBusy||recipeStarting)return;
@@ -495,12 +548,13 @@ function closeRecipeSetup(){
   by("recipePage").hidden=true;
   by("recipeReport").hidden=true;
   by("recipeSetup").hidden=false;
-  if(by("credentialPanel").open) loadSavedCredentials().catch(()=>{});
+  clearVault();
   by("recipeHint").textContent="";
   if(active.id) invoke("uncover").catch(()=>{});
   by("welcome").hidden=!!active.id;
 }
-by("batch").onclick=openRecipeSetup;
+by("batch").onclick=()=>openRecipeSetup();
+by("vault").onclick=()=>openRecipeSetup(true);
 by("recipeDismiss").onclick=closeRecipeSetup;
 by("recipeRun").onclick=async()=>{
   if(recipeStarting||recipeBusy||busy)return;
@@ -509,6 +563,7 @@ by("recipeRun").onclick=async()=>{
     by("recipeHint").textContent=l("请先粘贴账号。","Paste at least one account first.");
     return;
   }
+  clearVault();
   recipeStarting=true;
   by("recipeRun").disabled=true;
   by("recipeHint").textContent=l("正在校验并准备自动任务…","Checking and preparing the automation…");
@@ -588,6 +643,10 @@ by("reopenAuth").onclick=async()=>{
   }
 };
 function renderRecipeState(state){
+  if(by("manualAuth").hidden && state.manualAuthorization){
+    by("manualMsg").textContent="";
+    by("externalManual").disabled=false;
+  }
   by("manualAuth").hidden=!state.manualAuthorization || recipeStopPending;
   if(!by("reopenAuth").disabled)by("reopenHint").textContent=reopenTip;
   cacheAvatar(state.profileId,state.avatar);
@@ -737,7 +796,7 @@ function closeRecipeReport(){
   by("recipePage").hidden=true;
   by("recipeReport").hidden=true;
   by("recipeSetup").hidden=false;
-  if(by("credentialPanel").open) loadSavedCredentials().catch(()=>{});
+  clearVault();
   by("recipeDesktop").textContent="";
   by("recipeResults").replaceChildren();
   active={live:[]};

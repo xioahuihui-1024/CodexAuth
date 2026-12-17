@@ -278,6 +278,16 @@ impl Core {
                 return Ok(json!({"state":"starting"}));
             }
             #[cfg(windows)]
+            "workspace-oauth-browser" => {
+                if self.login.workspace.as_deref() != Some(id) {
+                    return Err("本次授权已结束。".into());
+                }
+                let url = self.login.link()?;
+                self.dialog("open", json!([url]))?;
+                self.login.expected_email = a[1].as_str().map(str::to_owned);
+                return Ok(V::Null);
+            }
+            #[cfg(windows)]
             "workspace-oauth-status" | "workspace-oauth-cancel" => {
                 if self.login.workspace.as_deref() != Some(id) {
                     return Ok(json!({"state":"cancelled"}));

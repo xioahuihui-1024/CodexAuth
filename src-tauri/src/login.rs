@@ -76,6 +76,7 @@ pub struct Login {
     target: Option<String>,
     manual_browser: bool,
     pub(crate) workspace: Option<String>,
+    pub(crate) expected_email: Option<String>,
     device: bool,
     user_code: String,
     url: String,
@@ -281,6 +282,11 @@ impl Core {
             return Err("登录凭证格式异常。".into());
         }
         let incoming = Auth::parse(fs::read_to_string(file)?)?;
+        if self.login.expected_email.as_ref().is_some_and(|expected| {
+            !text(&incoming.identity["email"]).eq_ignore_ascii_case(expected)
+        }) {
+            return Err("系统浏览器登录的账号与当前任务不一致，未导入。".into());
+        }
         let current = read(&self.store.home.join("auth.json"))?
             .map(Auth::parse)
             .transpose()?;

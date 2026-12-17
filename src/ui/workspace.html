@@ -10,7 +10,8 @@
 </head>
 <body>
   <aside>
-    <header><img src="./assets/codex-monochrome.svg" width="32" alt="">CapySwitch</header>
+    <header><img src="./assets/codex-monochrome.svg" width="25" alt="">CapySwitch</header>
+    <button id="vault" data-t="vault"></button>
     <div class="profile-tools">
     <button id="add"><span>＋</span> <b data-t="add"></b></button>
     <button id="batch" data-t="batch"></button>
@@ -26,6 +27,8 @@
     <section id="verification" hidden>
       <b data-t="verify"></b>
       <div id="progress" role="status"></div>
+      <button id="externalLogin" class="primary" data-t="external" disabled></button>
+      <div id="externalMsg" role="status"></div>
       <button id="stop" data-t="stop"></button>
     </section>
     <section id="recipeStatus" hidden>
@@ -41,6 +44,8 @@
       <div id="manualAuth" hidden>
         <button id="reopenAuth" class="primary"></button>
         <div id="reopenHint" role="status"></div>
+        <button id="externalManual" class="primary" data-t="external"></button>
+        <div id="manualMsg" role="status"></div>
       </div>
       <button id="recipeStop" data-t="recipeStop"></button>
     </section>
@@ -68,6 +73,8 @@
         <details id="credentialPanel" class="credential-panel">
           <summary data-t="savedCredentials"></summary>
           <p class="credential-note" data-t="savedCredentialsNote"></p>
+          <input id="vaultSearch" type="search" autocomplete="off" spellcheck="false">
+          <p id="vaultEmpty" hidden></p>
           <div id="credentialList"></div>
         </details>
         <div class="row"><button id="recipeDismiss" data-t="cancel"></button><button class="primary" id="recipeRun" data-t="recipeRun"></button></div>

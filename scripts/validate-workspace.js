@@ -26,6 +26,7 @@ async function test() {
         recipe={active:true,outcome:"running",total:3,completed:0,success:0,failed:0,current:{email:"first@example.com",message:"正在打开登录页面…"},message:"准备自动登录…",results:[],desktop,totp:{code:"123456",remaining:17}};
         return recipe;
       }
+      if(action==="external-login"){window.openedBrowser=id;return null;}
       if(action==="recipe-reopen"){
         window.reopened=id;
         return null;
@@ -134,6 +135,8 @@ async function test() {
     assert.match(await page.textContent("#progress"),/确认授权/);
     assert.equal(await page.evaluate(()=>document.querySelector("#list").inert),true);
     assert.match(await page.textContent("#progress"),/241/);
+    await page.click("#externalLogin");
+    assert.equal(await page.evaluate(()=>window.openedBrowser),await page.evaluate(()=>JSON.parse(localStorage.getItem("capy.browser.v1")).find(p=>p.name===document.getElementById("current").textContent).id));
     await page.evaluate(()=>{window.statusFailure=true;});
     await page.waitForFunction(()=>document.getElementById("progress").textContent.includes("重试"));
     assert.ok(await page.isVisible("#verification"));
@@ -153,6 +156,16 @@ async function test() {
     assert.equal(await page.locator("#verification").isVisible(),false);
     assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(localStorage)),/TEST-ONLY|not-valid|售后群/);
 
+    await page.click("#vault");
+    await page.waitForSelector(".credential-entry");
+    assert.equal(await page.isVisible("#recipeInput"),false);
+    assert.equal(await page.locator(".credential-entry[open]").count(),0);
+    await page.fill("#vaultSearch","SECOND@");
+    assert.equal(await page.locator(".credential-entry:visible").count(),1);
+    await page.fill("#vaultSearch","missing");
+    assert.equal(await page.isVisible("#vaultEmpty"),true);
+    await page.click("#recipeDismiss");
+    assert.equal(await page.locator(".credential-entry").count(),0);
     // The single batch-import entry creates one profile per account and runs the recipe.
     await page.click("#batch");
     await page.waitForSelector("#recipePage",{state:"visible"});
@@ -184,6 +197,8 @@ async function test() {
     await page.click("#phoneContinue");
     assert.deepEqual(await page.evaluate(()=>window.__choices),[["choice0","retry"],["choice1","continue"]]);
     assert.equal(await page.innerText("#recipeStop"),"停止自动任务");
+    await page.click("#externalManual");
+    assert.equal(await page.evaluate(()=>window.openedBrowser),"request1");
     await page.click("#reopenAuth");
     assert.equal(await page.evaluate(()=>window.reopened),"request1");
     assert.equal(await page.locator(".avatar img[src*='provider-codex']").count(),0);

@@ -154,3 +154,16 @@ footer { display:flex; align-items:center; justify-content:space-between; paddin
 .profile-tile b { font-size:13px; font-weight:600 }
 .profile-tile small { font-size:12px; color:#63758a }
 .profile-tile em { font:600 11px "Segoe UI","Microsoft YaHei UI",sans-serif; color:#087768 }
+
+#vault { color:#b0efdf; background:#1f3945; padding:5px 8px; font-size:12px; border:1px solid #3a6167 }
+#vault:hover { background:#2a4955 }
+body:has(#recipeStatus:not([hidden])) #vault, body:has(#verification:not([hidden])) #vault { display:none }
+#externalLogin,#externalManual { width:100%; color:#123c34; background:#98e9d8 }
+#externalManual { margin-top:10px }
+#externalMsg:empty,#manualMsg:empty { display:none }
+#vaultSearch { color:#163c4b; border:1px solid #cfdae3; margin:10px 0 2px; background:#f8fafb }
+#vaultSearch::placeholder { color:#657887 }
+#recipeSetup.vault-only > :not(#credentialPanel):not(.row), #recipeSetup.vault-only #recipeRun { display:none }
+#recipeSetup.vault-only #credentialList { max-height:calc(100vh - 330px); min-height:60px }
+#recipeSetup.vault-only .row { margin-top:0 }
+#credentialList .credential-entry p { margin-top:6px }

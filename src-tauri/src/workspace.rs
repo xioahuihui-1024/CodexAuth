@@ -185,7 +185,7 @@ pub fn valid(a: &V) -> bool {
         Some("open" | "delete" | "authorize" | "cancel-auth" | "auth-status") => {
             args.len() == 2 && a[1].as_str().is_some_and(valid_profile_id)
         }
-        Some("profile-avatar" | "recipe-reopen") => {
+        Some("profile-avatar" | "recipe-reopen" | "external-login") => {
             args.len() == 2 && a[1].as_str().is_some_and(valid_profile_id)
         }
         Some("phone-choice") => {
@@ -579,6 +579,43 @@ pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
         Some("profile-avatar") => {
             let result = recipe_eval(w, a[1].as_str().unwrap(), &json!({"mode":"avatar"})).await;
             return Ok(result["avatar"].clone());
+        }
+        Some("external-login") => {
+            let reply = main_result(w, move |_| -> Result<Reply> {
+                let guard = recipe_lock();
+                TABS.with(|tabs| {
+                    let tabs = tabs.try_borrow().map_err(failed)?;
+                    let tab = tabs.last().ok_or("没有打开的环境。")?;
+                    let expected = if let Some(run) = guard.as_ref().filter(|r| r.active()) {
+                        if run.tab_id.as_deref() != Some(tab.id.as_str())
+                            || !run.manual_authorization().is_some_and(|id| a[1] == id)
+                        {
+                            return Err("当前任务不在手动授权阶段。".into());
+                        }
+                        Some(
+                            run.current
+                                .as_ref()
+                                .ok_or("当前任务已结束。")?
+                                .email
+                                .clone(),
+                        )
+                    } else {
+                        if a[1] != tab.id {
+                            return Err("浏览器环境已改变。".into());
+                        }
+                        None
+                    };
+                    let auth = tab.authorization.as_ref().ok_or("本次授权已结束。")?;
+                    Ok(auth
+                        .engine
+                        .request("workspace-oauth-browser", json!([auth.owner, expected])))
+                })
+            })
+            .await??;
+            return reply
+                .await
+                .map_err(failed)?
+                .map_err(|e| Fail::from(e.as_str()));
         }
         Some("recipe-reopen") => {
             // Reuse the live request only. The renderer never supplies a login URL.
@@ -1977,6 +2014,9 @@ mod tests {
         assert!(valid(&json!(["open", profile_id])));
         assert!(valid(&json!(["profile-avatar", profile_id])));
         assert!(valid(&json!(["recipe-reopen", profile_id])));
+        assert!(valid(&json!(["external-login", profile_id])));
+        assert!(!valid(&json!(["external-login", HOME])));
+        assert!(!valid(&json!(["external-login", profile_id, HOME])));
         assert!(!valid(&json!(["recipe-reopen", HOME])));
         for choice in ["skip", "retry", "continue"] {
             assert!(valid(&json!(["phone-choice", profile_id, choice])));
