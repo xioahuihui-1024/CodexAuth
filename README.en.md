@@ -25,6 +25,12 @@
 
 Install the [official agy CLI](https://antigravity.google/docs/install/) to add Google accounts and check five-hour and weekly Gemini quotas. You can also save an existing local login. Optional switching verifies a standby account and shows a cancellable countdown. Resume Antigravity tasks manually. Codex recovery applies to eligible interruptions.
 
+## Windows workspace: automated sign-in and setup
+
+In the Windows browser workspace, open **Sign in and configure** and paste one `email----password----totp_secret` per line. CapySwitch uses a fresh isolated browser environment for each account: it clicks Log in, enters the email and password, supplies a TOTP code, checks the signed-in mailbox, enables device code sign-in, reads age status and email-change eligibility, then imports the account through the existing official **Add to CapySwitch** OAuth flow. Up to 50 accounts run in order and the queue can be stopped.
+
+Passwords and TOTP secrets stay in process memory for this run only. They are not written to `localStorage`, results or logs. Age verification is handled by Persona and requires the account holder to complete a live selfie and/or government ID; the recipe only reports availability. Available reasoning levels and Persistent mode are machine-global Codex desktop preferences, applied once rather than per account. Email change is checked for eligibility only. See [workspace automation](docs/workspace-automation.md) for the flow, limits and verification (Chinese).
+
 ## Account storage and transfers
 
 The shared data root is `%APPDATA%\coding-auth` on Windows and `~/Library/Application Support/coding-auth` on macOS. Codex uses `accounts.json`, `accounts/` and `backups/`. Antigravity uses `antigravity/vault.json` and keeps a current copy plus up to two earlier copies under `antigravity/backups/`. Windows DPAPI or a key from the macOS Keychain protects credentials. Account names, email addresses and quota metadata remain readable. Keep these folders private.

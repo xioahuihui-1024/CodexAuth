@@ -27,6 +27,12 @@
 
 安装[官方 agy CLI](https://antigravity.google/docs/install/) 后可添加 Google 账号并查询 Gemini 的 5 小时和每周额度。也可以保存本机现有登录。开启自动切换后，Antigravity 会核验备用账号并提供可取消的倒计时。切换成功后请手动继续任务。Codex 的任务恢复只适用于符合条件的中断。
 
+## Windows 工作区：自动登录并配置
+
+在 Windows 的浏览器工作区点击「自动登录并配置」，每行粘贴一个 `email----password----totp_secret`，CapySwitch 会在全新的隔离环境里依次点击登录、填写邮箱与密码、输入 TOTP，核对登录邮箱，开启设备代码登录，检查年龄状态和邮箱更换资格，最后走「添加到 CapySwitch」的官方 OAuth 并加密导入。最多 50 个账号，可停止；单个账号失败不会中断后续账号。
+
+密码和 TOTP 密钥只保留在本次内存，不写入 `localStorage`、结果或日志。年龄验证由 Persona 要求实时自拍和/或政府证件，必须本人完成，脚本只检测并提示，不自动提交。可推理级别与 Persistent 模式是 Codex 桌面端的本机全局设置，CapySwitch 会补齐并只设置一次，不需要逐号重复配置。邮箱只检查是否可更换，不执行换绑。完整流程、安全边界和未实测项见 [工作区自动登录说明](docs/workspace-automation.md)。
+
 ## 账号存储与迁移
 
 Windows 使用 `%APPDATA%\coding-auth`，macOS 使用 `~/Library/Application Support/coding-auth`。目录结构相同。Codex 账号索引为 `accounts.json`，凭证和备份分别在 `accounts/`、`backups/`。Antigravity 使用 `antigravity/vault.json`，在 `antigravity/backups/` 保留最新副本和最多两份历史副本。凭证由 Windows DPAPI 或 macOS 钥匙串中的密钥保护。账号名、邮箱与额度等索引信息可读，请勿分享整个目录。

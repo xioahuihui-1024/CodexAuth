@@ -26,6 +26,7 @@ mod updates;
 mod windows;
 #[cfg(windows)]
 mod workspace;
+mod workspace_recipe;
 use error::{Fail, Result};
 fn main() {
     if std::env::args_os().nth(1).as_deref()

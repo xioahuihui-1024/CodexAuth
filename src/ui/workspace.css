@@ -63,11 +63,16 @@ p,.hint { font-size:14px; line-height:1.85; color:#53677b; margin:0 auto 24px }
 
 #authorize { width:auto; padding:8px 12px; font-size:13px; white-space:nowrap }
 #authorize:enabled:hover { background:#065950 }
-#batch { color:#a8f1e2; border:1px solid #426167; padding:6px }
-#batch:hover { background:#284552 }
-#verification { background:#203b46; border:1px solid #40706d; padding:12px; border-radius:13px; display:grid; gap:7px; font-size:12px }
+#batch,#auto { color:#a8f1e2; border:1px solid #426167; padding:6px }
+#batch:hover,#auto:hover { background:#284552 }
+#verification,#recipeStatus { background:#203b46; border:1px solid #40706d; padding:12px; border-radius:13px; display:grid; gap:7px; font-size:12px }
 #verification b { color:#98f4dd; font-size:14px }
 #stop { background:#ffffff17 }
+#recipeStatus b { color:#98f4dd; font-size:14px }
+#recipeStatus { overflow-wrap:anywhere }
+#recipeProgress { white-space:pre-line; line-height:1.55 }
+#recipeSummary { color:#b7cbdb; font-size:11px }
+#recipeStop { background:#ffffff17 }
 #batchPage { display:flex; flex-direction:column; gap:15px; padding:clamp(20px,4vw,60px); min-height:0; overflow:auto; background:#f6f8fb }
 #batchPage p,#batchPage h1 { margin:0 }
 #input { border:1px solid #ccd8e2; border-radius:14px; padding:16px; min-height:110px; resize:vertical; font:14px/1.7 Consolas,monospace }
@@ -77,7 +82,32 @@ p,.hint { font-size:14px; line-height:1.85; color:#53677b; margin:0 auto 24px }
 #batchPage .row button { flex:none; font-size:14px; min-width:100px }
 body:has(#verification:not([hidden])) aside { gap:6px; overflow:auto }
 body:has(#verification:not([hidden])) :is(#find,#archives,#batch,footer) { display:none }
+body:has(#recipeStatus:not([hidden])) aside { gap:6px; overflow:auto }
+body:has(#recipeStatus:not([hidden])) :is(#find,#archives,#batch,#auto,#add,footer,.label,#list) { display:none }
+body:has(#recipeStatus:not([hidden])) .bar { visibility:hidden }
 #url { flex:1; border:0; background:transparent; padding:0; min-width:0; line-height:24px }
 #url::placeholder { color:#526275 }
 #address:focus-within { outline:2px solid #38b9a5 }
 #url:focus-visible { outline:none }
+#recipePage { display:flex; flex-direction:column; gap:15px; padding:clamp(20px,4vw,60px); min-height:0; overflow:auto; background:#f6f8fb }
+#recipeSetup,#recipeReport { display:flex; flex-direction:column; gap:15px; min-height:0 }
+#recipePage h1,#recipePage p { margin:0 }
+#recipePage h1 { font-size:26px }
+#recipeInput { border:1px solid #ccd8e2; border-radius:14px; padding:16px; min-height:150px; resize:vertical; font:13px/1.6 Consolas,monospace; white-space:pre; overflow:auto; background:#fff; color:#172636; width:100% }
+#recipeInput::placeholder { color:#8696a7 }
+#recipeHint { color:#a13d2d; font-size:13px; overflow-wrap:anywhere }
+#recipeHint:empty { display:none }
+.recipe-note { font-size:12px; line-height:1.75; color:#60758a }
+#recipeSetup .row,#recipeReport .row { margin-top:auto; justify-content:flex-end }
+#recipeSetup .row button,#recipeReport .row button { flex:none; font-size:14px; min-width:100px }
+#recipeReportMessage { color:#526477; line-height:1.7; overflow-wrap:anywhere }
+#recipeDesktop { font-size:13px; color:#34526b; background:#e8f1fb; border-radius:10px; padding:10px 12px; line-height:1.65; overflow-wrap:anywhere }
+#recipeDesktop:empty { display:none }
+#recipeResults { display:flex; flex-direction:column; gap:10px; min-height:0; overflow:auto }
+.recipe-result { border:1px solid #dbe5ec; border-radius:12px; padding:12px 14px; background:#fff; display:grid; gap:6px }
+.result-head { display:flex; align-items:center; gap:10px; color:#172636; font-weight:650 }
+.result-head .mail { flex:1; min-width:0; overflow-wrap:anywhere }
+.result-head .tag { flex:none; font-size:12px; border-radius:20px; padding:2px 8px; background:#e0f5ed; color:#0f7666 }
+.recipe-result.bad .tag { background:#fbe9e7; color:#a13d2d }
+.recipe-result .detail { margin:0; color:#526477; font-size:13px; line-height:1.65; overflow-wrap:anywhere }
+.recipe-result ul { margin:0; padding-left:19px; color:#526477; font-size:13px; line-height:1.75; overflow-wrap:anywhere }
