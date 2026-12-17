@@ -192,7 +192,10 @@ impl Core {
                         "onlineQuotaStatus",
                     ],
                 );
-                row["eligible"] = json!(self.switch_key(r).is_some());
+                row["eligible"] = json!(
+                    self.switch_key(r).is_some()
+                        && quota::available(&v["quotaSnapshot"]) == Some(true)
+                );
                 row["subscription"] = if r["subscription"]["activeUntil"].is_string() {
                     r["subscription"].clone()
                 } else {

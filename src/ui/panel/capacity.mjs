@@ -16,7 +16,7 @@ export function capacity(a, failure, now = Date.now()) {
   const left = [v.session, v.weekly].map(w => w.resetsAt * 1000 > now ? q.displayRemainingPercent(w) : null);
   if (!left.every(Number.isFinite)) return { reason: l("等待复核", "Unverified") };
   if (Math.min(...left) <= 2) return { reason: l("接近用尽", "Depleted"), empty: true };
-  if (a.eligible === false) return { reason: l("暂不可切换", "Excluded") };
+  if (a.eligible === false || v.allowed === false || v.limitReached || v.unknownWindow) return { reason: l("暂不可切换", "Excluded") };
   return { left, plan: q.formatPlanType(a.planType || v.planType), cached: v.isCachedSnapshot || v.source === "account-cache" };
 }
 
