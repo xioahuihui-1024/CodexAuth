@@ -35,7 +35,11 @@ async function test() {
         }
         if(recipeTicks<3) return recipe;
         if(recipeTicks===3) return {...recipe,completed:1,success:1,current:{email:"second@example.com",message:"正在核验账户…"}};
-        if(recipeTicks===4) return {...recipe,completed:2,success:1,failed:1,current:{email:"third@example.com",message:"正在打开专属浏览器环境…"}};
+        if(recipeTicks===4) return {...recipe,completed:2,success:1,failed:1,current:{email:"third@example.com",message:"正在打开专属浏览器环境…"},
+          results:[
+            {email:"first@example.com",ok:true,error:""},
+            {email:"second@example.com",ok:false,error:"TOTP 验证码多次未通过或已过期。",config:null}
+          ]};
         recipe={...recipe,active:false,outcome:"completed",completed:3,success:2,failed:1,current:null,message:"自动登录完成：成功 2 个，失败 1 个。",
           results:[
             {email:"first@example.com",ok:true,error:"",config:{ok:true,email:"first@example.com",device:{ok:true,enabled:true,http:200,error:""},age:{ok:true,status:"under_18",verified:false,canVerify:true,http:200,error:""},emailChange:{ok:true,eligible:true,type:"password",http:200,error:""}}},
@@ -146,6 +150,10 @@ async function test() {
     assert.equal(await page.locator("#recipePage").isVisible(),false);
     assert.match(await page.innerText("#recipeProgress"),/first@example\.com/);
     assert.match(await page.innerText("#recipeProgress"),/2FA 验证码：123456/);
+    await page.waitForFunction(()=>{
+      const failed=document.querySelector("#recipeFailed");
+      return failed && !failed.hidden && failed.textContent.includes("second@example.com") && failed.textContent.includes("TOTP 验证码多次未通过");
+    });
     assert.equal(await page.evaluate(()=>document.querySelector("#list").inert),true);
     assert.equal(await page.locator("#recipeInput").inputValue(),"");
     assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(localStorage)),/recipe-pass-SENTINEL|JBSWY3DPEHPK3PXP/);

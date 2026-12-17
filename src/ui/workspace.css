@@ -75,6 +75,8 @@ p,.hint { font-size:14px; line-height:1.85; color:#53677b; margin:0 auto 24px }
 #recipeStatus { overflow-wrap:anywhere }
 #recipeProgress { white-space:pre-line; line-height:1.55 }
 #recipeSummary { color:#b7cbdb; font-size:11px }
+#recipeFailed { color:#ffc1b5; font-size:11px; line-height:1.55; overflow-wrap:anywhere }
+#recipeFailed p { margin:2px 0 0 }
 #recipeStop { background:#ffffff17 }
 body:has(#verification:not([hidden])) aside { gap:6px; overflow:auto }
 body:has(#verification:not([hidden])) :is(#find,#archives,#batch,footer) { display:none }

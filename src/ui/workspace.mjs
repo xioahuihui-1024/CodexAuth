@@ -480,6 +480,14 @@ function renderRecipeState(state){
   by("recipeSummary").textContent=l("进度 {0} / {1} · 成功 {2} · 失败 {3}", "Progress {0} / {1} · OK {2} · Failed {3}")
     .replace("{0}",String(state.completed)).replace("{1}",String(state.total))
     .replace("{2}",String(state.success)).replace("{3}",String(state.failed));
+  const failed=by("recipeFailed");
+  failed.replaceChildren();
+  for(const row of (state.results||[]).filter(row=>row.ok===false)){
+    const line=document.createElement("p");
+    line.textContent=l("失败：","Failed: ")+(row.email||"")+(row.error?l(" — "," — ")+row.error:"");
+    failed.append(line);
+  }
+  failed.hidden=!failed.childElementCount;
   if(state.message&&state.message.includes("正在停止")) by("recipeStop").disabled=true;
 }
 function scheduleRecipePoll(delay){
