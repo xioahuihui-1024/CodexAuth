@@ -1,3 +1,4 @@
+import { t } from "../shared/ui.mjs";
 import { ledgerVisible } from "./ledger.mjs";
 import { createPoll, createRefreshQueue } from "../shared/refresh.mjs";
 import { api } from "../shared/ui.mjs";
@@ -29,6 +30,13 @@ export function wireDashboard(refreshGravity) {
   const ledger = document.getElementById("ledgerTab");
   let useGravity = false;
   let usage = false;
+  function labelTabs() {
+    const key = useGravity ? "额度" : "总览";
+    els.usageTab.dataset.i18n = key;
+    els.usageTab.textContent = t(key);
+  }
+  labelTabs();
+  document.addEventListener("languagechange", labelTabs);
 
   function select(nextGravity, nextUsage, requestStale = false, tokens = false) {
     const providerChanged = nextGravity !== useGravity;
@@ -37,6 +45,7 @@ export function wireDashboard(refreshGravity) {
     useGravity = nextGravity;
     usage = nextUsage;
     ledger.hidden = useGravity;
+    labelTabs();
     state.activePage = tokens ? "ledger" : useGravity ? (usage ? "gravityUsage" : "gravity") : (usage ? "usage" : "accounts");
     if (providerTabs) providerTabs.dataset.provider = useGravity ? "gravity" : "codex";
     if (pageTabs) pageTabs.dataset.tab = tokens ? "ledger" : usage ? "usage" : "accounts";

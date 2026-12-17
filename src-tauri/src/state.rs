@@ -108,10 +108,21 @@ impl Core {
             v["accessTokenExpired"] = json!(t <= ms())
         }
         v["quotaSnapshot"] = quota::public(r);
+        let switch_key = self.switch_key(r);
+        v["eligible"] =
+            json!(switch_key.is_some() && quota::available(&v["quotaSnapshot"]) == Some(true));
+        v["subscription"] = select(
+            if r["subscription"]["activeUntil"].is_string() {
+                &r["subscription"]
+            } else {
+                &r["identity"]["subscription"]
+            },
+            &["activeUntil", "checkedAt"],
+        );
         if v["isActive"] == true {
             v["quotaPace"] = quota::pace(r);
         } else {
-            v["switchKey"] = json!(self.switch_key(r));
+            v["switchKey"] = json!(switch_key);
         }
         v["nextQuotaCheck"] = self
             .schedule
@@ -189,18 +200,11 @@ impl Core {
                         "lastSwitchedAt",
                         "needsReauth",
                         "quotaPace",
+                        "eligible",
+                        "subscription",
                         "onlineQuotaStatus",
                     ],
                 );
-                row["eligible"] = json!(
-                    self.switch_key(r).is_some()
-                        && quota::available(&v["quotaSnapshot"]) == Some(true)
-                );
-                row["subscription"] = if r["subscription"]["activeUntil"].is_string() {
-                    r["subscription"].clone()
-                } else {
-                    r["identity"]["subscription"].clone()
-                };
                 if v["quotaSnapshot"].is_object() {
                     v["quotaSnapshot"]["isCachedSnapshot"] = json!(v["isActive"] != true)
                 }

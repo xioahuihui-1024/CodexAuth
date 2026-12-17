@@ -76,13 +76,13 @@
         </div>
         <div class="top-actions">
           <div class="page-tabs" role="tablist" aria-label="页面" data-i18n-aria-label="页面">
-            <button id="accountsTab" class="page-tab active" type="button" role="tab" aria-selected="true" data-i18n="账号">
-              账号
-            </button>
             <button id="usageTab" class="page-tab" type="button" role="tab" aria-selected="false" data-i18n="额度">
               额度
             </button>
-            <button id="ledgerTab" class="page-tab" type="button" role="tab" aria-selected="false">Token</button>
+            <button id="accountsTab" class="page-tab active" type="button" role="tab" aria-selected="true" data-i18n="账号">
+              账号
+            </button>
+            <button id="ledgerTab" class="page-tab" type="button" role="tab" aria-selected="false" data-i18n="用量">用量</button>
           </div>
           <button id="widgetBtn" class="ghost-btn" data-i18n="浮窗">浮窗</button>
           <button id="settingsBtn" class="ghost-btn" aria-haspopup="dialog" data-i18n="设置">设置</button>
@@ -210,6 +210,10 @@
                 <button id="overviewRefreshBtn" class="ghost-btn quota-refresh overview-refresh" type="button" data-i18n-title="刷新全部账号额度" title="刷新全部账号额度" data-i18n="刷新全部">刷新全部</button>
               </div>
             </div>
+        <section id="recoveryHero">
+          <div><small id="recoveryLabel"></small><strong id="recoveryCount"></strong><span id="recoveryNote"></span></div>
+          <button type="button" id="viewCooling"></button>
+        </section>
         <section id="pool"></section>
         <details class="current-breakdown">
           <summary data-i18n="当前账号额度">当前账号额度</summary>
@@ -251,7 +255,16 @@
         </section>
         </details>
           <section class="all-accounts-section" id="allAccountsSection">
-            <div class="all-accounts-grid scrolling-cards" id="allAccountsGrid" role="region" aria-labelledby="overviewTitle" tabindex="0"></div>
+            <div class="event-heading">
+              <strong id="eventHeading"></strong>
+              <div class="event-controls">
+                <button type="button" data-period="5"></button>
+                <button type="button" data-period="168"></button>
+                <button type="button" data-period="0"></button>
+              </div>
+            </div>
+            <div id="resetEvents" class="scrolling-cards" role="region" aria-labelledby="eventHeading" tabindex="0"></div>
+            <div hidden class="all-accounts-grid scrolling-cards" id="allAccountsGrid" role="region" aria-labelledby="overviewTitle" tabindex="0"></div>
           </section>
       </section>
     </main>

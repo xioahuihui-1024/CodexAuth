@@ -1,5 +1,6 @@
 (function (root) {
   const messages = {
+    "总览": "Overview",
     "正在下载并验证 v{0}，完成后自动重启": "Downloading and verifying v{0}. CapySwitch will restart automatically.",
     "全部": "All",
     "充足": "Healthy",

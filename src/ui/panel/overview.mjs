@@ -1,4 +1,5 @@
-import { renderPool, capacity } from "./capacity.mjs";
+import { renderTimeline, wireTimeline } from "./timeline.mjs";
+import { capacity } from "./capacity.mjs";
 import { showPlan, countdown, forecast } from "./quota-display.mjs";
 import { readAccountSnapshot } from "../shared/refresh.mjs";
 import { createMeter, renderQuotaWindows } from "../shared/meters.mjs";
@@ -53,6 +54,7 @@ export function toggleOverviewPrivacy() {
   try { window.localStorage?.setItem(OVERVIEW_PRIVACY_KEY, String(state.overviewEmailsHidden)); }
   catch { /* Keep the toggle usable if local preferences cannot be saved. */ }
   renderOverviewPrivacy();
+  applyFilters();
 }
 
 export const { refreshAllAccountsQuota, overviewQuotaFailure, isRefreshing } = createBatchRefresh({
@@ -92,7 +94,7 @@ function scheduleSummary() {
 }
 
 function applyFilters() {
-  renderPool(lastAccounts, overviewQuotaFailure);
+  renderTimeline(lastAccounts, overviewQuotaFailure);
   const counts = { all: 0, ok: 0, low: 0, check: 0 };
   const now = Date.now() / 1000;
   for (const card of els.allAccountsGrid.children) {
@@ -216,6 +218,7 @@ export function wireOverview() {
   for (const key of ["", "session", "weekly"]) sort.add(new Option("", key));
   sort.addEventListener("change", applyFilters);
   filters.append(sort);
+  wireTimeline(filters, applyFilters);
   els.allAccountsGrid.before(filters);
   applyFilters();
   els.overviewPrivacyBtn.addEventListener("click", toggleOverviewPrivacy);

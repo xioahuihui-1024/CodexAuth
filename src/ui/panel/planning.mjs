@@ -1,3 +1,4 @@
+import { accountGroup } from "./capacity.mjs";
 import { countdown, forecast } from "./quota-display.mjs";
 import { node, q, setText, t } from "../shared/ui.mjs";
 
@@ -40,15 +41,45 @@ const emptySearch = node("div", "queue-empty");
 emptySearch.hidden = true;
 list.after(emptySearch);
 
+const groupBar = node("div", "account-groups");
+const groupNames = ["all", "ready", "cool", "check"];
+let group = "all";
+export function chooseGroup(key) {
+  group = key;
+  search.value = "";
+  filterAccounts();
+  list.scrollTop = 0;
+}
+for (const key of groupNames) {
+  const btn = node("button");
+  btn.type = "button";
+  btn.dataset.group = key;
+  btn.onclick = () => { group = key; filterAccounts(); list.scrollTop = 0; };
+  groupBar.append(btn);
+}
+row.after(groupBar);
+
 function filterAccounts() {
   const needle = search.value.trim().toLowerCase();
   let found = 0;
+  const now = Date.now();
+  const counts = {all: entries.size, ready:0, cool:0, check:0};
   for (const { card, account } of entries.values()) {
-    const match = !needle || [account.displayName, account.email, account.planType].join(" ").toLowerCase().includes(needle);
+    const status = accountGroup(account, null, now);
+    counts[status]++;
+    const match = (group === "all" || group === status) &&
+      (!needle || [account.displayName, account.email, account.planType].join(" ").toLowerCase().includes(needle));
     card.hidden = !match;
     if (match) found++;
   }
-  emptySearch.hidden = !needle || !entries.size || found > 0;
+  const labels = document.documentElement.lang === "en" ? ["All","Available","Cooling","Check"] : ["全部","可用","冷却","待核实"];
+  groupBar.hidden = !entries.size;
+  groupNames.forEach((key,i) => {
+    const button = groupBar.children[i];
+    setText(button, labels[i] + " " + counts[key]);
+    button.setAttribute("aria-pressed",String(group === key));
+  });
+  emptySearch.hidden = !entries.size || found > 0;
   setText(emptySearch, t("无匹配账号"));
 }
 
@@ -105,7 +136,16 @@ function drawWindow(metric, kind, data, now) {
   metric.root.title = q.formatUsedFootnote(data);
   metric.root.dataset.tone = uncertain ? "unknown" : left <= 5 ? "low" : left <= 20 ? "warn" : kind;
   metric.track.classList.toggle("forecast", q.isEstimatedWindow(data));
-  metric.fill.style.width = (uncertain ? 0 : left) + "%";
+  const minutes = Number(data?.windowMinutes);
+  const cooling = left === 0 && data?.resetsAt * 1000 > now && minutes > 0;
+  metric.root.classList.toggle("cooling", cooling);
+  const waiting = cooling ? Math.min(100, (data.resetsAt * 1000 - now) / (minutes * 60000) * 100) : 0;
+  metric.fill.style.width = (cooling ? waiting : uncertain ? 0 : left) + "%";
+  if (cooling) {
+    const en = document.documentElement.lang === "en";
+    setText(metric.time, (en ? "Cooling · " : "冷却 · ") + countdown(data, now));
+    metric.root.title += en ? " · Stripes show time left until reset" : " · 斜纹表示距离重置还要等待的时间";
+  }
 }
 
 export function createGauge(id, card, line) {

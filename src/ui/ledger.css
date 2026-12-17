@@ -476,40 +476,6 @@ body:has(#ledgerPage.active) {
   color: var(--dim);
   font-size: 11px;
 }
-.heat-legend i {
-  width: 11px;
-  height: 11px;
-  border-radius: 3px;
-  display: inline-block;
-}
-.heat0 {
-  fill: #edf1f7;
-  background: #edf1f7;
-}
-.heat1 {
-  fill: #d8e3ff;
-  background: #d8e3ff;
-}
-.heat2 {
-  fill: #aac1ff;
-  background: #aac1ff;
-}
-.heat3 {
-  fill: #789af9;
-  background: #789af9;
-}
-.heat4 {
-  fill: #4a70ed;
-  background: #4a70ed;
-}
-.heat5 {
-  fill: #2647c2;
-  background: #2647c2;
-}
-.calendar rect:hover {
-  stroke: #20398a;
-  stroke-width: 1.5;
-}
 .history {
   margin-top: 14px;
 }
@@ -776,21 +742,19 @@ body:has(#ledgerPage.active) {
     width: 100%;
   }
 }
-#ledgerPage .calendar {
-  background:radial-gradient(ellipse at 90% 0,#154456,transparent 55%),#101d32;
-  border:1px solid #223750; border-radius:18px; color:#f0faff;
-}
-#ledgerPage .calendar :is(h3,small,.heat-legend,.heat-info) { color:#d8ecfc; }
-#ledgerPage .calendar svg text { fill:#a7bfd5; }
-.calendar .heat0 { fill:#253750; background:#253750; }
-.calendar .heat1 { fill:#0d6566; background:#0d6566; }
-.calendar .heat2 { fill:#168c80; background:#168c80; }
-.calendar .heat3 { fill:#15bc91; background:#15bc91; }
-.calendar .heat4 { fill:#43e7ab; background:#43e7ab; }
-.calendar .heat5 { fill:#a2ffb5; background:#a2ffb5; }
-.calendar .live-day { cursor:pointer; }
-.calendar .live-day:hover,.calendar .chosen-day { stroke:white; stroke-width:2; }
-.heat-info { font:12px/20px system-ui; margin-top:5px; }
+#ledgerPage .calendar { margin-top:14px; background:#fff; border:1px solid #dfe6ec; border-radius:16px; }
+#ledgerPage .calendar .ledger-title { flex-wrap:wrap; gap:10px; }
+.calendar .period-nav { margin-left:0; }
+.heat-wrap { overflow-x:auto; padding:2px; }
+.heat-scale { position:relative; width:clamp(110px,18vw,215px); height:8px; margin:0 6px; border-radius:8px; }
+.heat-scale i { position:absolute; top:-3px; width:3px; height:14px; transform:translateX(-50%); border-radius:3px; background:#172437; box-shadow:0 0 0 1.5px white; }
+.calendar rect { cursor:pointer; }
+.calendar rect:is(:hover,:focus-visible,.chosen-day) { stroke:#182d43; stroke-width:2; outline:none; }
+.heat-info,.heat-week { display:flex; align-items:center; justify-content:space-between; gap:8px; font:12px/20px system-ui; padding-top:10px; margin-top:10px; border-top:1px solid var(--rule); flex-wrap:wrap; }
+.heat-info strong { font-size:14px; color:#08776d; }
+.heat-week button { flex:1; display:flex; align-items:center; justify-content:end; flex-direction:column; gap:3px; height:62px; background:none; border:0; color:#607085; font:11px system-ui; cursor:pointer; }
+.heat-week button:hover { background:#f2f6fa; }
+.heat-week i { width:80%; max-width:44px; border-radius:4px; }
 .breakdown { margin-top:14px; }
 .period-nav { margin-left:auto; display:flex; gap:3px; background:#eef2f8; padding:3px; border-radius:10px; }
 .period-nav button,.clear-day,.day-link { font:600 12px/20px system-ui; border:0; background:none; color:#42516d; cursor:pointer; padding:2px 10px; border-radius:7px; }

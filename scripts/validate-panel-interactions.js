@@ -464,7 +464,12 @@ async function run() {
     assert.equal(await page.locator(".ledger-table").count(),0);
     await page.locator(".breakdown .period-nav button").last().click();
     assert.equal(await page.locator(".breakdown .usage-row").count(),1);
+    assert.equal(await page.locator(".calendar rect").count(),364);
+    await page.locator(".calendar .period-nav button").first().click();
+    assert.equal(await page.locator(".calendar rect").count(),91);
     await page.locator(".calendar .live-day").last().click();
+    assert.equal(await page.locator(".heat-week button").count(),7);
+    assert.match(await page.locator(".heat-info strong").innerText(),/Token/);
     assert.equal(await page.locator(".breakdown .clear-day").count(),1);
     await click(".breakdown .clear-day");
     await click(".history summary");
@@ -789,6 +794,22 @@ async function run() {
     assert.equal(await page.textContent("#allAccountsGrid .active .all-account-meter-head strong"), "剩余 67%");
     assert.equal(await page.textContent("#planType"), "Plus");
     assert.equal(await page.textContent("#allAccountsGrid [data-plan=business]"), "Business");
+    assert.equal(await page.isVisible("#allAccountsGrid"),false);
+    assert.equal(await page.isVisible("#resetEvents"),true);
+    await click('[data-period="168"]');
+    assert.ok(await page.locator(".reset-event").count() > 0);
+    await evaluate("panelFixture.notify({scope:'account-quota',id:'backup',patch:{quotaSnapshot:{...panelFixture.quota,session:{...panelFixture.quota.session,usedPercent:100},weekly:{...panelFixture.quota.weekly,usedPercent:100}}}})");
+    await page.waitForSelector('#resetEvents [data-recovery=true]',{timeout:2000});
+    assert.equal(await page.locator('#resetEvents [data-recovery=true]').count(),1);
+    assert.match(await page.locator('#resetEvents [data-recovery=true]').textContent(),/周额度/);
+    await click('#viewCooling');
+    assert.equal(await page.isVisible('#accountsPage'),true);
+    assert.equal(await page.locator('#accountList .account-card:visible').count(),1);
+    assert.equal(await page.locator('#accountList .cooling:visible').count(),2);
+    await click('.account-groups [data-group=all]');
+    await click('#usageTab');
+    await evaluate("panelFixture.notify({scope:'account-quota',id:'current',patch:{quotaSnapshot:{...panelFixture.quota,session:{usedPercent:33,windowMinutes:300}}}})");
+    await click('[data-period="0"]');
     await page.locator(".quota-filters button").last().click();
     assert.equal(await page.locator("#allAccountsGrid .all-account-card:visible:not([data-group=check])").count(), 0);
     await page.locator(".quota-filters button").first().click();
@@ -935,6 +956,7 @@ async function run() {
       list + " .account-card:nth-child(2) .account-action.primary",
     ]);
     const codexActions = await actionPositions("#accountsPage", "#accountList");
+    const filterHeight = await evaluate("(() => { const e=document.querySelector('.account-groups'); return e.offsetHeight + parseFloat(getComputedStyle(e).marginBottom); })()");
     const [widgetBox, settingsBox, moreBox, addBox] = await positions([
       "#widgetBtn", "#settingsBtn",
       '#accountsPage .toolbar-actions [popovertarget="transferMenu"]', "#addAccountBtn",
@@ -994,7 +1016,11 @@ async function run() {
     await click("#gravityUsageBtn");
     assert.deepEqual(await evaluate("panelFixture.calls.find(c => c[0] === 'gravity-auth-usage')"), ["gravity-auth-usage"]);
     await evaluate("document.activeElement.blur()");
-    assert.deepEqual(await actionPositions("#gravityPage", "#gravitySharedList"), codexActions);
+    // Only Codex has a row of quota filters above the list.
+    assert.ok(Number(filterHeight)>0);
+    const gravityActions = await actionPositions("#gravityPage", "#gravitySharedList");
+    assert.deepEqual(gravityActions, codexActions.map(([x,y,w,h],i) =>
+      [x,i < 7 ? y : y-Number(filterHeight),w,h]));
     assert.deepEqual(await page.locator("#gravitySharedList .account-card:first-child .account-quota-preview strong").allTextContents(), ["剩余 90%", "剩余 97%"]);
     await capture("capyswitch-antigravity");
     for (const scope of ["gravity", "codex", "all"]) {
@@ -1326,7 +1352,7 @@ async function run() {
     };
     for (const [tab, list, summary] of [
       ['#accountsTab', '#accountList', '.current-account-bar'],
-      ['#usageTab', '#allAccountsGrid', '#pool'],
+      ['#usageTab', '#resetEvents', '#pool'],
     ]) {
       await click(tab);
       await evaluate("Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {})))");

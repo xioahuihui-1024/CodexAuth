@@ -51,6 +51,7 @@ let snapshot,
   rankMode = 2,
   rankLimit = 5,
   offset = 0,
+  calendarWeeks = 52,
   historyLimit = 30,
   generation = 0;
 function el(parent, tag, cls = "", label) {
@@ -111,61 +112,101 @@ function checked(at) {
   badge.textContent =
     lang("本机更新于 ", "Local · ") + new Date(at).toLocaleTimeString("en-GB");
 }
-function heat(parent, days, start, end, peak) {
-  const first = end - 363;
+// One continuous linear scale for the cells and the legend.
+const colors = [[237,242,246],[152,226,211],[42,181,163],[8,126,122],[16,61,88]];
+function shade(ratio) {
+  const pos = ratio * (colors.length - 1);
+  const k = Math.min(colors.length - 2,Math.floor(pos));
+  return "rgb(" + colors[k].map((v,i) => Math.round(v + (colors[k+1][i]-v)*(pos-k))).join(",") + ")";
+}
+function calendarView(data, end) {
+  const first = end - calendarWeeks * 7 + 1;
   const origin = first - ((first + 3) % 7);
-  const cols = Math.floor((end - origin) / 7) + 1;
-  const w = 930,
-    dx = (w - 30) / cols;
-  const chart = svg(parent, "svg", {
-    viewBox: "0 0 930 134",
-    role: "img",
-    "aria-label": lang("活动热力图", "Activity heatmap"),
+  const days = new Map();
+  for (const r of data.rows) {
+    if (accounts.value !== "*" && accounts.value !== r[1]) continue;
+    const d = ordinal(r[0]);
+    if (d >= first-6 && d <= end) days.set(d,(days.get(d)||0)+sum(r));
+  }
+  const peak = Math.max(0,...[...days].filter(([d])=>d>=first).map(([,n])=>n));
+  const unit = 10 ** Math.floor(Math.log10(Math.max(1,peak)));
+  const cap = Math.max(1,Math.ceil(peak / unit)*unit);
+  const calendar = el(body,"section","ledger-card calendar");
+  const head = el(calendar,"div","ledger-title");
+  el(head,"h3","",lang("活动日历","Activity"));
+  const controls = el(head,"div","period-nav");
+  for (const w of [13,26,52]) {
+    const btn = el(controls,"button",calendarWeeks===w ? "selected" : "",w+lang(" 周","w"));
+    btn.setAttribute("aria-pressed",String(calendarWeeks===w));
+    btn.onclick = () => { calendarWeeks=w; focusDate=""; draw(); };
+  }
+  const legend = el(head,"div","heat-legend","0");
+  const scale = el(legend,"div","heat-scale");
+  scale.style.background = "linear-gradient(90deg,"+colors.map(c=>"rgb("+c.join(",")+")").join(",")+")";
+  const needle = el(scale,"i");
+  el(legend,"span","",compact(cap)+" Token");
+  const dx=900/(Math.floor((end-origin)/7)+1);
+  const chart = svg(el(calendar,"div","heat-wrap"),"svg",{
+    viewBox:"0 0 930 136", role:"group", "aria-label":lang("每日 Token 用量","Daily tokens")
   });
-  const weekday = lang(["一", "三", "五", "日"], ["M", "W", "F", "S"]);
-  weekday.forEach((label, i) =>
-    svg(chart, "text", { x: 1, y: 33 + i * 32 }, label),
-  );
-  let last = -100;
-  for (let d = first; d <= end; d++) {
-    const i = d - origin,
-      x = 30 + Math.floor(i / 7) * dx,
-      y = 22 + (i % 7) * 16;
-    const date = iso(d),
-      n = days.get(d) || 0;
-    if (date.endsWith("-01") && x - last > 48 && x < 897) {
-      const m = new Date(d * 86400000).toLocaleDateString(
-        lang("zh-CN", "en-US"),
-        { month: "short", timeZone: "UTC" },
-      );
-      svg(chart, "text", { x, y: 12 }, m);
-      last = x;
+  const info=el(calendar,"div","heat-info");
+  const value=el(info,"strong");
+  el(info,"small","",iso(first)+" – "+iso(end));
+  const clear=el(info,"button","clear-day",lang("查看所选周期","Show selected period"));
+  clear.onclick=()=>selectDay("");
+  const read=d=>{
+    const n=days.get(d)||0;
+    needle.style.left=100*n/cap+"%";
+    value.textContent=iso(d)+"   ·   "+number(n)+" Token";
+  };
+  const selected = focusDate && ordinal(focusDate);
+  const restore=()=>read(selected && selected>=first && selected<=end ? selected : end);
+  restore();
+  chart.onmouseleave=restore;
+  chart.onfocusout=restore;
+  lang(["一","三","五","日"],["M","W","F","S"]).forEach((label,i)=>
+    svg(chart,"text",{x:1,y:33+i*32},label));
+  let last=-100;
+  for(let d=first;d<=end;d++){
+    const i=d-origin, x=30+Math.floor(i/7)*dx, y=22+(i%7)*16;
+    const date=iso(d), n=days.get(d)||0;
+    if ((date.endsWith("-01") || (d===first && +date.slice(-2)<15)) && x-last>45 && x<897) {
+      const m=new Date(d*86400000).toLocaleDateString(lang("zh-CN","en-US"),{month:"short",timeZone:"UTC"});
+      svg(chart,"text",{x,y:12},m);
+      last=x;
     }
-    const bin = !n ? 0 : 1 + Math.min(4, Math.floor(5 * Math.sqrt(n / peak)));
-    const cell = svg(chart, "rect", {
-      x,
-      y,
-      width: dx - 3,
-      height: 13,
-      rx: 3,
-      class: d < start ? "outside-range" : "heat" + bin,
+    const cell=svg(chart,"rect",{x,y,width:dx-3,height:13,rx:3,fill:shade(n/cap),
+      class:(n ? "live-day" : "empty-day")+(d===selected?" chosen-day":""),
+      role:"button",tabindex:d===(selected>=first && selected<=end ? selected : end)?0:-1,
+      "aria-label":date+" · "+number(n)+" Token","aria-pressed":String(d===selected)});
+    cell.onmouseenter=cell.onfocus=()=>read(d);
+    cell.onclick=()=>selectDay(date);
+    cell.onkeydown=e=>{
+      const step={ArrowLeft:-7,ArrowRight:7,ArrowUp:-1,ArrowDown:1}[e.key];
+      if (e.key==="Enter" || e.key===" ") { e.preventDefault(); selectDay(date); }
+      if (!step || d+step<first || d+step>end) return;
+      e.preventDefault();
+      const next=chart.querySelectorAll("rect")[d-first+step];
+      cell.setAttribute("tabindex","-1");
+      next.setAttribute("tabindex","0");
+      next.focus();
+    };
+  }
+  if (selected) {
+    const strip=el(calendar,"div","heat-week");
+    const points=Array.from({length:7},(_,i)=>days.get(selected-6+i)||0);
+    const max=Math.max(...points,1);
+    el(strip,"b","",lang("截至当天 · 近 7 天","7 days ending here")+"   "+compact(points.reduce((s,n)=>s+n))+" Token");
+    points.forEach((n,i)=>{
+      const d=iso(selected-6+i);
+      const button=el(strip,"button");
+      button.title=d+" · "+number(n)+" Token";
+      const bar=el(button,"i");
+      bar.style.height=Math.max(2,36*n/max)+"px";
+      bar.style.background=shade(Math.min(1,n/cap));
+      el(button,"span","",d.slice(5));
+      button.onclick=()=>selectDay(d);
     });
-    if (n) {
-      cell.onmouseenter = () => {
-        parent.querySelector(".heat-info").textContent = date + "   ·   " + number(n) + " Tokens   ·   " + lang("点击查看当天","Click for day");
-      };
-      cell.onclick = () => selectDay(date);
-      cell.classList.add("live-day");
-      if (focusDate === date) cell.classList.add("chosen-day");
-    }
-    svg(
-      cell,
-      "title",
-      {},
-      date +
-        "  ·  " +
-        (d < start ? lang("所选区间外", "Outside range") : number(n)),
-    );
   }
 }
 function trend(parent, days, start, end) {
@@ -555,7 +596,7 @@ function draw() {
   const rankScroll = body.querySelector(".rank-list")?.scrollTop || 0;
   body.replaceChildren();
 
-  id("ledgerHeading").textContent = lang("Token 用量", "Token usage");
+  id("ledgerHeading").textContent = lang("用量分析", "Usage analysis");
   id("ledgerRefresh").title = lang("刷新本机记录", "Refresh local records");
   checked(data.updated);
   if (data.errors || data.trackingError)
@@ -654,26 +695,7 @@ function draw() {
       accounts.onchange();
     };
   }
-  {
-    const calendarDays = new Map();
-    for (const r of data.rows) {
-      if (accounts.value !== "*" && accounts.value !== r[1]) continue;
-      const d = ordinal(r[0]);
-      if (d >= end - 363 && d <= end) calendarDays.set(d,(calendarDays.get(d)||0)+sum(r));
-    }
-    const calendar = el(body, "section", "ledger-card calendar");
-    const head = el(calendar, "div", "ledger-title");
-    el(head, "h3", "", lang("活动日历", "Activity"));
-    el(head, "small", "", lang("52 周", "52 weeks"));
-    const legend = el(head, "div", "heat-legend", lang("少", "Less"));
-    for (let i = 0; i < 6; i++) el(legend, "i", "heat" + i);
-    el(legend, "span", "", lang("多", "More"));
-    const info = el(calendar, "div", "heat-info");
-    const caption = iso(end-363) + " — " + iso(end) + "   ·   " + calendarDays.size + lang(" 个活跃日"," active days");
-    info.textContent = caption;
-    heat(calendar, calendarDays, end-363, end, Math.max(1,...calendarDays.values()));
-    calendar.onmouseleave = () => { info.textContent = caption; };
-  }
+  calendarView(data,end);
   breakdown(data, from, end);
   const hist = el(body, "details", "ledger-card history");
   hist.open = detailsOpen;
@@ -698,7 +720,11 @@ function selectDay(date) {
   focusDate = date;
   rankLimit = 5;
   draw();
-  body.querySelector(".breakdown").scrollIntoView({block:"nearest"});
+  const card=body.querySelector(".breakdown");
+  const calendar=body.querySelector(".calendar");
+  if (calendar.getBoundingClientRect().bottom < body.getBoundingClientRect().top)
+    card.scrollIntoView({block:"start"});
+  else calendar.scrollIntoView({block:"start"});
 }
 
 function breakdown(data, from, end) {

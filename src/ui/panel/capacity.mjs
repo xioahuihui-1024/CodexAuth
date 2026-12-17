@@ -20,9 +20,15 @@ export function capacity(a, failure, now = Date.now()) {
   return { left, plan: q.formatPlanType(a.planType || v.planType), cached: v.isCachedSnapshot || v.source === "account-cache" };
 }
 
-export function renderPool(accounts, failure) {
+export function accountGroup(a, failure, now) {
+  const info = capacity(a, failure, now);
+  if (info.left) return "ready";
+  if (info.empty && [a.quotaSnapshot.session, a.quotaSnapshot.weekly].some(w => q.displayRemainingPercent(w) === 0)) return "cool";
+  return "check";
+}
+
+export function renderPool(accounts, failure, now = Date.now()) {
   const pool = document.querySelector("#pool");
-  const now = Date.now();
   const items = accounts.map(a => capacity(a, failure(a), now)).filter(x => x.left);
   const current = accounts.find(a => a.isActive);
   const plan = current && capacity(current, failure(current), now).plan;
@@ -57,9 +63,11 @@ export function renderPool(accounts, failure) {
     return section;
   }
   const n = items.length;
+  const cooling = accounts.filter(a => accountGroup(a, failure(a), now) === "cool").length;
   const first = tile(l("可用账号","Available"), n + " / " + accounts.length,
-    l("未计入 ","Excluded ") + (accounts.length - n) + l(" 个 · 缓存 "," · Cached ") + items.filter(x => x.cached).length, n / (accounts.length || 1));
+    l("冷却 ","Cooling ") + cooling + l(" · 待核实 "," · Check ") + (accounts.length - n - cooling), n / (accounts.length || 1));
   first.title = l("按最近 1 小时快照估算。排除已知异常、过期、不可切换、窗口不全及剩余 ≤ 2% 的账号。无法实时确认封禁。","Last hour only. Excludes failed, expired, blocked, incomplete or ≤2% accounts. Bans are not checked live.");
+  first.title += l(" 缓存账号 "," Cached accounts ") + items.filter(x => x.cached).length;
   for (const i of [0,1]) {
     const full = items.reduce((s,x) => s + x.left[i],0)/100;
     const avg = full / (n || 1);
@@ -73,4 +81,5 @@ export function renderPool(accounts, failure) {
   last.title = valid && partial ? l("只按有样本的周期估算，另一周期可能更早耗尽。不包含重置。","One window only. The other may run out sooner. Excludes resets.") : l("按当前账号最近消耗速度，逐账号取两个周期中较短的可用时长后相加。不计未来重置。","Sum of the shorter remaining duration per account, at current rates, excluding future resets.");
   add(last,"em", valid ? (partial ? l("单周期","Partial") : l("当前速度","Current pace")) : l("估算","Estimate"));
   pool.replaceChildren(...parts);
+  return n;
 }
