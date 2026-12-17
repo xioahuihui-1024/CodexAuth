@@ -17,7 +17,7 @@ async function test() {
         if(typeof id!=="string" || !id || id.includes("INVALID")) throw Error("第 1 行格式错误：应为 email----password----totp_secret。");
         live.length=0; auth=false; address="https://chatgpt.com/"; recipeTicks=0; window.__recipeStopRequested=false;
         const desktop={ok:true,changed:false,efforts:["low","medium","high","xhigh","persistent","max","ultra"]};
-        recipe={active:true,outcome:"running",total:2,completed:0,success:0,failed:0,current:{email:"first@example.com",message:"正在打开登录页面…"},message:"准备自动登录…",results:[],desktop};
+        recipe={active:true,outcome:"running",total:3,completed:0,success:0,failed:0,current:{email:"first@example.com",message:"正在打开登录页面…"},message:"准备自动登录…",results:[],desktop};
         return recipe;
       }
       if(action==="recipe-status"){
@@ -29,10 +29,12 @@ async function test() {
         }
         if(recipeTicks<3) return recipe;
         if(recipeTicks===3) return {...recipe,completed:1,success:1,current:{email:"second@example.com",message:"正在核验账户…"}};
-        recipe={...recipe,active:false,outcome:"completed",completed:2,success:1,failed:1,current:null,message:"自动登录完成：成功 1 个，失败 1 个。",
+        if(recipeTicks===4) return {...recipe,completed:2,success:1,failed:1,current:{email:"third@example.com",message:"正在打开专属浏览器环境…"}};
+        recipe={...recipe,active:false,outcome:"completed",completed:3,success:2,failed:1,current:null,message:"自动登录完成：成功 2 个，失败 1 个。",
           results:[
             {email:"first@example.com",ok:true,error:"",config:{ok:true,email:"first@example.com",device:{ok:true,enabled:true,http:200,error:""},age:{ok:true,status:"under_18",verified:false,canVerify:true,http:200,error:""},emailChange:{ok:true,eligible:true,type:"password",http:200,error:""}}},
-            {email:"second@example.com",ok:false,error:"TOTP 验证码多次未通过或已过期。",config:null}
+            {email:"second@example.com",ok:false,error:"TOTP 验证码多次未通过或已过期。",config:null},
+            {email:"third@example.com",ok:true,error:"",loginOnly:true}
           ]};
         return recipe;
       }
@@ -125,7 +127,7 @@ async function test() {
     assert.equal(await page.locator("#recipePage").isVisible(),true);
 
     const recipePass="recipe-pass-SENTINEL";
-    const recipeRows="first@example.com----"+recipePass+"----JBSWY3DPEHPK3PXP\nsecond@example.com----pw2----GEZDGNBVGY3TQOJQ";
+    const recipeRows="first@example.com----"+recipePass+"----JBSWY3DPEHPK3PXP\nsecond@example.com----pw2----GEZDGNBVGY3TQOJQ\nthird@example.com----pw3----GEZDGNBVGY3TQOJQ";
     await page.fill("#recipeInput",recipeRows);
     await page.click("#recipeRun");
     await page.waitForSelector("#recipeStatus",{state:"visible"});
@@ -138,9 +140,9 @@ async function test() {
       mapping:window.__lastRecipeProfiles,
       stored:JSON.parse(localStorage.getItem("capy.browser.v1")||"[]")
     }));
-    assert.deepEqual(started.mapping.map(row=>row.email),["first@example.com","second@example.com"]);
-    assert.notEqual(started.mapping[0].id,started.mapping[1].id);
-    assert.equal(started.stored.length,5);
+    assert.deepEqual(started.mapping.map(row=>row.email),["first@example.com","second@example.com","third@example.com"]);
+    assert.equal(new Set(started.mapping.map(row=>row.id)).size,3);
+    assert.equal(started.stored.length,6);
     for(const row of started.mapping){
       const profile=started.stored.find(profile=>profile.id===row.id);
       assert.ok(profile,row.email);
@@ -148,10 +150,10 @@ async function test() {
     }
     await page.waitForSelector("#recipeReport",{state:"visible",timeout:8000});
     assert.match(await page.innerText("#recipeReportMessage"),/自动登录已完成/);
-    assert.match(await page.innerText("#recipeReportMessage"),/成功 1 个，失败 1 个/);
-    assert.equal(await page.locator(".recipe-result").count(),2);
+    assert.match(await page.innerText("#recipeReportMessage"),/成功 2 个，失败 1 个/);
+    assert.equal(await page.locator(".recipe-result").count(),3);
     const report=await page.innerText("#recipeResults");
-    for(const text of ["first@example.com","second@example.com","设备代码登录：已开启","年龄：未满 18 岁","Persona","邮箱：当前可更换","方式：password","TOTP 验证码多次未通过"]) assert.ok(report.includes(text),text);
+    for(const text of ["first@example.com","second@example.com","third@example.com","设备代码登录：已开启","年龄：未满 18 岁","Persona","邮箱：当前可更换","方式：password","TOTP 验证码多次未通过","仅登录专属浏览器环境","未重新授权或切换登录"]) assert.ok(report.includes(text),text);
     assert.match(await page.innerText("#recipeDesktop"),/Persistent/);
     assert.equal(await page.locator("#recipeStatus").isVisible(),false);
     assert.equal(await page.evaluate(()=>window.__lastRecipeRaw.includes("SENTINEL")),true);
@@ -159,13 +161,13 @@ async function test() {
     await page.waitForSelector("#welcome",{state:"visible"});
     assert.equal(await page.evaluate(()=>document.querySelector("#list").inert),false);
     assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(localStorage)),/recipe-pass-SENTINEL|JBSWY3DPEHPK3PXP/);
-    assert.equal(await page.locator(".entry").count(),5);
+    assert.equal(await page.locator(".entry").count(),6);
     const firstRecipeIds=started.mapping.map(row=>row.id);
 
     // Stopping ends at a report instead of leaving the shell locked.
     await page.click("#batch");
     await page.waitForSelector("#recipePage",{state:"visible"});
-    await page.fill("#recipeInput","first@example.com----pw----JBSWY3DPEHPK3PXP\nsecond@example.com----pw2----GEZDGNBVGY3TQOJQ");
+    await page.fill("#recipeInput",recipeRows);
     await page.click("#recipeRun");
     await page.waitForSelector("#recipeStatus",{state:"visible"});
     await page.click("#recipeStop");
@@ -177,7 +179,7 @@ async function test() {
       mapping:window.__lastRecipeProfiles,
       stored:JSON.parse(localStorage.getItem("capy.browser.v1")||"[]")
     }));
-    assert.equal(afterStop.stored.length,5);
+    assert.equal(afterStop.stored.length,6);
     assert.deepEqual(afterStop.mapping.map(row=>row.id),firstRecipeIds);
 
     // A browser profile can be removed together with its browsing data.
@@ -191,7 +193,7 @@ async function test() {
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem("capy.browser.v1")||"[]").every(profile=>profile.name!=="first@example.com"));
     assert.equal(await page.evaluate(()=>window.__lastDeleted),deletingId);
     assert.match(await page.innerText("#notice"),/已删除环境及网页数据/);
-    assert.equal(await page.locator(".entry").count(),4);
+    assert.equal(await page.locator(".entry").count(),5);
 
     await page.evaluate(()=>localStorage.setItem("codexauth.language","en"));
     await page.setViewportSize({width:850,height:580});

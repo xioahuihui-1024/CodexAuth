@@ -26,6 +26,7 @@ const RECIPE_COOLDOWN: Duration = Duration::from_millis(1500);
 enum RecipePhase {
     Launch,
     Login,
+    LoginOnly,
     Configure,
     Authorize,
 }
@@ -33,6 +34,7 @@ enum RecipePhase {
 struct RecipeRun {
     queue: VecDeque<crate::workspace_recipe::Account>,
     total: usize,
+    existing_accounts: HashSet<String>,
     results: Vec<V>,
     current: Option<crate::workspace_recipe::Account>,
     profile_ids: VecDeque<String>,
@@ -797,6 +799,17 @@ async fn recipe_eval(w: &WebviewWindow, tab_id: &str, payload: &V) -> V {
         .unwrap_or_else(|_| json!({"event":"script_error","detail":"invalid"}))
 }
 
+fn saved_account_emails(state: &V) -> HashSet<String> {
+    state["accounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| row["email"].as_str())
+        .map(|email| email.trim().to_ascii_lowercase())
+        .filter(|email| !email.is_empty())
+        .collect()
+}
+
 async fn recipe_start(w: &WebviewWindow, input: &str, profiles: &V) -> Result<V> {
     let accounts = crate::workspace_recipe::parse_accounts(input)
         .map_err(|error| Fail::from(error.as_str()))?;
@@ -827,6 +840,12 @@ async fn recipe_start(w: &WebviewWindow, input: &str, profiles: &V) -> Result<V>
     if recipe_lock().as_ref().is_some_and(RecipeRun::active) {
         return Err("已有自动登录任务在运行。请等待完成或先停止。".into());
     }
+    let engine = w.state::<crate::engine::Engine>().inner().clone();
+    let saved = engine
+        .call("state:get", json!([true]))
+        .await
+        .map_err(|_| Fail::from("无法读取已保存的账号列表，请稍后重试。"))?;
+    let existing_accounts = saved_account_emails(&saved);
     let home = w.state::<crate::desktop::Shell>().home.clone();
     let desktop =
         match crate::workspace_recipe::ensure_desktop_preferences(&home.join("config.toml")) {
@@ -859,6 +878,7 @@ async fn recipe_start(w: &WebviewWindow, input: &str, profiles: &V) -> Result<V>
     *recipe_lock() = Some(RecipeRun {
         queue: accounts.into(),
         total,
+        existing_accounts,
         results: Vec::new(),
         current: None,
         profile_ids,
@@ -972,6 +992,7 @@ async fn recipe_advance(w: &WebviewWindow) -> Result<()> {
     match phase {
         RecipePhase::Launch => recipe_launch(w).await,
         RecipePhase::Login => recipe_login(w).await,
+        RecipePhase::LoginOnly => recipe_finish_login_only(w).await,
         RecipePhase::Configure => recipe_configure(w).await,
         RecipePhase::Authorize => recipe_authorize(w).await,
     }
@@ -1120,13 +1141,23 @@ async fn recipe_login(w: &WebviewWindow) -> Result<()> {
         }
         match event {
             "logged_in" => {
-                run.phase = RecipePhase::Configure;
-                run.config_nonce = Some(uuid::Uuid::new_v4().to_string());
-                run.config_result = None;
-                run.deadline = now + Duration::from_secs(35);
+                let already_saved = run
+                    .current
+                    .as_ref()
+                    .is_some_and(|account| run.existing_accounts.contains(&account.email));
                 run.last_action = None;
                 run.challenge_since = None;
-                run.message = "登录成功，正在检查并配置账户…".into();
+                if already_saved {
+                    run.phase = RecipePhase::LoginOnly;
+                    run.message = "登录成功，账号已在 CapySwitch，仅保留环境登录。".into();
+                    run.deadline = now + Duration::from_secs(30);
+                } else {
+                    run.phase = RecipePhase::Configure;
+                    run.config_nonce = Some(uuid::Uuid::new_v4().to_string());
+                    run.config_result = None;
+                    run.deadline = now + Duration::from_secs(35);
+                    run.message = "登录成功，正在检查并配置账户…".into();
+                }
             }
             "wrong_account" => {
                 fail_reason = Some("登录后的账号与输入邮箱不一致，未继续。".into());
@@ -1224,6 +1255,37 @@ async fn recipe_login(w: &WebviewWindow) -> Result<()> {
     }
     if let Some(reason) = fail_reason {
         recipe_fail_current(w, reason).await;
+    }
+    Ok(())
+}
+
+async fn recipe_finish_login_only(w: &WebviewWindow) -> Result<()> {
+    let tab_id = {
+        let guard = recipe_lock();
+        let Some(run) = guard.as_ref() else {
+            return Ok(());
+        };
+        if !run.active() || run.phase != RecipePhase::LoginOnly {
+            return Ok(());
+        }
+        run.tab_id.clone()
+    };
+    if let Some(tab_id) = tab_id {
+        let _ = recipe_drop_tab_async(w, &tab_id).await;
+    }
+    let mut guard = recipe_lock();
+    if let Some(run) = guard.as_mut() {
+        if run.active() && run.phase == RecipePhase::LoginOnly {
+            if let Some(account) = run.current.take() {
+                run.results.push(json!({
+                    "email": account.email,
+                    "ok": true,
+                    "error": "",
+                    "loginOnly": true,
+                }));
+                recipe_after_account(run, Instant::now());
+            }
+        }
     }
     Ok(())
 }
@@ -1545,6 +1607,22 @@ mod tests {
                 assert!(!c.accepts(&bad));
             }
         }
+    }
+    #[test]
+    fn saved_account_emails_matches_existing_accounts() {
+        let state = json!({
+            "accounts": [
+                {"email": " One@Example.com "},
+                {"email": "two@example.com"},
+                {"displayName": "no email"},
+                {"email": ""}
+            ]
+        });
+        let emails = saved_account_emails(&state);
+        assert_eq!(emails.len(), 2);
+        assert!(emails.contains("one@example.com"));
+        assert!(emails.contains("two@example.com"));
+        assert!(saved_account_emails(&json!({})).is_empty());
     }
     #[test]
     fn fixed_destinations_and_local_ids() {

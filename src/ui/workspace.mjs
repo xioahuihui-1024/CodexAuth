@@ -10,7 +10,7 @@ const strings = {
   tip:l("登录后点击「添加到 CapySwitch」，在右侧官方页面确认授权。","Select Add to CapySwitch after signing in and confirm on the official page."),
   authorize:l("添加到 CapySwitch","Add to CapySwitch"),verify:l("官方浏览器授权","Browser authorization"),
   stop:l("取消授权","Cancel authorization"),batch:l("批量导入账号","Import accounts"),
-  recipeDetail:l("粘贴账号，每行一个：email----password----totp_secret。密码和 TOTP 密钥只保留在本次内存中；完成后通过官网授权加密导入。","Paste accounts, one per line: email----password----totp_secret. Passwords and TOTP secrets stay in memory for this run only. Each account is imported through official authorization."),
+  recipeDetail:l("粘贴账号，每行一个：email----password----totp_secret。已在 CapySwitch 中保存的账号只登录专属环境，不重复授权或切换登录；新账号会配置并通过官网 OAuth 加密导入。密码和 TOTP 密钥只保留在本次内存中。","Paste accounts, one per line: email----password----totp_secret. Accounts already saved in CapySwitch only sign into their dedicated profile, without reauthorizing or switching the active login. New accounts are configured and imported through official OAuth. Passwords and TOTP secrets stay in memory for this run only."),
   recipeNote:l("每个账号会自动分配并保留一个专属浏览器环境（按邮箱命名），可在左侧重新打开，也可删除环境及网页数据。依次完成：密码 + TOTP 登录 → 开启设备代码登录 → 检查年龄与邮箱更换资格 → 官方授权导入。年龄验证若可用，需要本人完成；出现人机验证时请直接在右侧页面完成，脚本不会绕过。推理级别与 Persistent 模式是 Codex 桌面端全局设置，只需设置一次。","Each account gets its own saved browser profile, named by email. Reopen it from the left, or delete the profile together with its browsing data. Runs: password + TOTP sign-in → enable device code sign-in → check age and email-change eligibility → official authorization import. Age verification, when offered, must be completed by you. Complete any human verification directly on the right; the recipe does not bypass it. Reasoning levels and Persistent mode are global Codex desktop settings, applied once."),
   recipeRun:l("开始执行","Start"), recipeReport:l("执行结果","Results"), recipeDone:l("完成","Done"), recipeStop:l("停止自动任务","Stop automation"),
   limit:l("最多保留两个网页。较早的页面会关闭，请先保存草稿。","Only two pages stay open. Save drafts before switching."),
@@ -528,6 +528,12 @@ function renderRecipeReport(state){
       const p=document.createElement("p");
       p.className="detail";
       p.textContent=row.error;
+      card.append(p);
+    }
+    if(row.loginOnly){
+      const p=document.createElement("p");
+      p.className="detail";
+      p.textContent=l("账号已在 CapySwitch：仅登录专属浏览器环境，未重新授权或切换登录。","Account already in CapySwitch: signed into its dedicated browser profile without reauthorizing or switching the active login.");
       card.append(p);
     }
     if(row.config){
