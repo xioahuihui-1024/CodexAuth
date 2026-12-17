@@ -22,7 +22,7 @@ export function createAccountQuotaDetails(account) {
   ].filter(Boolean).join(" · ");
   if (health.textContent) details.append(health);
 
-  if (!account.needsReauth) {
+  if (!account.disabled && !account.needsReauth) {
     const check = document.createElement("button");
     check.className = "account-action";
     check.dataset.accountAction = "refresh";

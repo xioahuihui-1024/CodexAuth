@@ -375,6 +375,7 @@ impl Core {
     pub(crate) fn switch_key(&self, row: &V) -> Option<(i64, i64, u8, i64)> {
         let id = text(&row["id"]);
         if tried(&self.recovery.journal["pending"], id)
+            || row["disabled"] == true
             || row["needsReauth"] == true
             || excluded(row, &self.recovery.journal["excluded"][id])
         {

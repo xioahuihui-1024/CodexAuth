@@ -26,23 +26,19 @@ const entries = new Map();
 const toolbar = document.querySelector("#accountsPage .account-toolbar");
 const search = node("input", "account-filter");
 search.type = "search";
-const sort = node("button", "queue-order");
-sort.type = "button";
-let ranked = true;
-toolbar.querySelector(".toolbar-actions").before(search, sort);
+toolbar.querySelector(".toolbar-actions").before(search);
 const summary = node("div", "pace-summary");
 const next = node("strong");
 const pace = node("span");
 summary.append(next, pace);
 document.querySelector("#autoRecoverySummary").before(summary);
 search.oninput = () => { filterAccounts(); list.scrollTop = 0; };
-sort.onclick = () => { ranked = !ranked; refreshPlan(); list.scrollTop = 0; };
 const emptySearch = node("div", "queue-empty");
 emptySearch.hidden = true;
 list.after(emptySearch);
 
 const groupBar = node("div", "account-groups");
-const groupNames = ["all", "ready", "cool", "check"];
+const groupNames = ["all", "ready", "cool", "check", "disabled"];
 let group = "all";
 export function chooseGroup(key) {
   group = key;
@@ -63,16 +59,16 @@ function filterAccounts() {
   const needle = search.value.trim().toLowerCase();
   let found = 0;
   const now = Date.now();
-  const counts = {all: entries.size, ready:0, cool:0, check:0};
+  const counts = {all: entries.size, ready:0, cool:0, check:0, disabled:0};
   for (const { card, account } of entries.values()) {
-    const status = accountGroup(account, null, now);
+    const status = account.disabled ? "disabled" : accountGroup(account, null, now);
     counts[status]++;
     const match = (group === "all" || group === status) &&
       (!needle || [account.displayName, account.email, account.planType].join(" ").toLowerCase().includes(needle));
     card.hidden = !match;
     if (match) found++;
   }
-  const labels = document.documentElement.lang === "en" ? ["All","Available","Cooling","Check"] : ["全部","可用","冷却","待核实"];
+  const labels = document.documentElement.lang === "en" ? ["All","Available","Cooling","Check","Disabled"] : ["全部","可用","冷却","待核实","已禁用"];
   groupBar.hidden = !entries.size;
   groupNames.forEach((key,i) => {
     const button = groupBar.children[i];
@@ -86,7 +82,7 @@ function filterAccounts() {
 function updateQueue(now) {
   const all = [...entries.values()];
   const current = all.find(e => e.account.isActive);
-  const candidates = all.filter(e => !e.account.isActive && !weeklyBlocked(e.account, now) && Array.isArray(e.account.switchKey));
+  const candidates = all.filter(e => !e.account.disabled && !e.account.isActive && !weeklyBlocked(e.account, now) && Array.isArray(e.account.switchKey));
   // If a deadline crossed while the view was open, treat it as unverified.
   function key({ account }) {
     const k = account.switchKey;
@@ -99,26 +95,16 @@ function updateQueue(now) {
     const x = keys.get(a), y = keys.get(b);
     return x[0]-y[0] || x[1]-y[1] || x[2]-y[2] || x[3]-y[3] || (a.account.id < b.account.id ? -1 : 1);
   });
-  const ranks = new Map(candidates.map((e,i) => [e, i+1]));
-  const rule = t("候选复核顺序：5 小时先重置 → 同时剩余多 → 套餐优先级 → 最低余量高。切换前联网确认，任务档位仅作建议。");
-  for (const entry of all) {
-    const n = ranks.get(entry);
-    const { card, rank, account } = entry;
-    const tentative = keys.get(entry)?.[0] === Number.MAX_SAFE_INTEGER;
-    setText(rank, n ? "#" + n : "");
-    rank.hidden = !n;
-    rank.title = tentative ? t("无有效 5 小时窗口，按套餐和余量复核") : rule;
-    card.style.order = ranked ? String(account.isActive ? 0 : n ?? all.length + 1) : "";
+  for (const {card, account} of all) {
+    card.style.order = account.isActive ? "-1" : account.disabled ? "1" : "";
+    card.classList.toggle("is-disabled", Boolean(account.disabled));
   }
   const best = candidates[0];
   summary.hidden = !all.length;
   setText(next, best ? t("优先复核 · {0}", best.account.displayName) : t("暂无候选账号"));
-  next.title = next.textContent + "\n" + rule;
+  next.title = next.textContent;
   pace.title = "";
   setText(pace, current ? forecast(current.account, now, pace) : t("未检测到登录"));
-  setText(sort, ranked ? t("5 小时先重置 ↓") : t("保存顺序"));
-  sort.title = rule;
-  sort.setAttribute("aria-pressed", String(ranked));
   search.placeholder = t("搜索账号");
   search.setAttribute("aria-label", search.placeholder);
   list.classList.toggle("dense-list", all.length >= 5);
@@ -154,6 +140,7 @@ function drawWindow(metric, kind, data, now, weeklyLock) {
     metric.root.title += " · " + countdown(data, now);
     setText(metric.time, en ? "Weekly limit reached" : "周额度用尽 · 暂不可用");
   }
+  if (kind === "session") metric.root.title += " · " + metric.time.textContent;
   if (cooling) {
     const en = document.documentElement.lang === "en";
     setText(metric.time, (en ? "Cooling · " : "冷却 · ") + countdown(data, now));
@@ -163,11 +150,10 @@ function drawWindow(metric, kind, data, now, weeklyLock) {
 
 export function createGauge(id, card, line) {
   const element = node("div", "quota-pair account-quota-preview");
-  const rank = node("span", "queue-rank");
-  line.prepend(rank);
   const badge = node("small", "plan-badge");
   const gauges = ["session", "weekly"].map(kind => {
     const root = node("div", "quota-gauge");
+    root.dataset.window = kind;
     const label = node("span");
     const value = node("strong");
     const track = node("div", "quota-track");
@@ -181,7 +167,7 @@ export function createGauge(id, card, line) {
   return { element, update(account) {
     card.classList.toggle("selected-account", Boolean(account.isActive));
     line.append(badge);
-    entries.set(id, { account, card, gauges, badge, rank });
+    entries.set(id, { account, card, gauges, badge });
   } };
 }
 
@@ -219,12 +205,19 @@ export function refreshPlan() {
     button.setAttribute("aria-pressed", String(i === level));
     button.title = t("建议短周期 ≥ {0}% · 周 ≥ {1}%", ...budgets[i]);
   });
-  let active, ready = 0;
+  let active, ready = 0, enabled = 0;
   for (const [id, entry] of entries) {
     const { account, card, gauges, badge } = entry;
     if (!list.contains(card)) { entries.delete(id); continue; }
     const weeklyLock = weeklyBlocked(account, now);
     gauges.forEach(g => drawWindow(g, g.kind, account.quotaSnapshot?.[g.kind], now, weeklyLock));
+    if (account.disabled) {
+      badge.dataset.status = "disabled";
+      setText(badge, t("已禁用"));
+      badge.title = "";
+      continue;
+    }
+    enabled++;
     const status = assess(account, now);
     if (status === "ready") ready++;
     if (account.isActive) active = status;
@@ -236,7 +229,7 @@ export function refreshPlan() {
   bar.hidden = !entries.size;
   setText(advice, !active || active === "check" ? t("请先核实当前额度") :
     active === "ready" ? t("当前可开工") : ready ? t("建议先换号再开工") : t("建议暂缓开工"));
-  setText(count, t("{0}/{1} 个符合建议", ready, entries.size));
+  setText(count, t("{0}/{1} 个符合建议", ready, enabled));
   setText(threshold, buttons[level].title);
 }
 setInterval(() => { if (!document.hidden && list.getClientRects().length) refreshPlan(); }, 15000);

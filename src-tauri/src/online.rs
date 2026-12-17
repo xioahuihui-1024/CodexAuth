@@ -203,6 +203,9 @@ impl Core {
         self.flush()?;
         let i = self.store.pos(id)?;
         let row = &self.store.rows()[i];
+        if row["disabled"] == true {
+            return Err("账号已禁用，请先启用。".into());
+        }
         if row["needsReauth"] == true {
             return Err("此账号需要重新登录。".into());
         }
@@ -365,7 +368,8 @@ impl Core {
         let sub = &row["subscription"];
         let until = time(&sub["activeUntil"]);
         let checked = time(&sub["checkedAt"]);
-        if row["needsReauth"] == true
+        if row["disabled"] == true
+            || row["needsReauth"] == true
             || row["subscriptionStatus"]["retryAt"].as_i64().unwrap_or(0) > ms()
             || checked > 0
                 && checked <= ms()

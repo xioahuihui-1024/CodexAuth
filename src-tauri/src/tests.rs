@@ -106,6 +106,32 @@ fn store_compatibility() {
         ids.push(s["accounts"].as_array().unwrap().last().unwrap()["id"].clone());
     }
     assert_ne!(ids[0], ids[1]);
+    assert!(e
+        .request("account:update", json!([ids[1],{"disabled":true}]))
+        .blocking_recv()
+        .unwrap()
+        .is_err());
+    let off = call(&e, "account:update", json!([ids[0],{"disabled":true}]));
+    assert_eq!(off["accounts"][0]["disabled"], true);
+    assert!(off["accounts"][0]["switchKey"].is_null());
+    assert_eq!(
+        call(&e, "dashboard:all-accounts", json!([]))["accounts"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(e
+        .request("account:switch", json!([ids[0]]))
+        .blocking_recv()
+        .unwrap()
+        .unwrap_err()
+        .contains("禁用"));
+    let skipped = call(&e, "account:check-quota", json!([ids[0]]));
+    assert_eq!(skipped["refreshed"], false);
+    assert!(skipped["reason"].as_str().unwrap().contains("禁用"));
+    assert_eq!(fs::read_to_string(&live).unwrap(), auth("B"));
+    call(&e, "account:update", json!([ids[0],{"disabled":false}]));
     for (id, name) in [(0, "A"), (1, "B")] {
         call(
             &e,

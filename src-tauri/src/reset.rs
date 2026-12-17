@@ -25,6 +25,7 @@ fn eligible(r: &V, q: &V) -> bool {
     let tier = plan(&r["identity"]);
     let last = &r["autoResetAttempt"];
     if text(workspace).is_empty()
+        || r["disabled"] == true
         || r["needsReauth"] == true
         || !matches!(tier.as_str(), "plus" | "business")
         || plan(q) != tier

@@ -91,8 +91,12 @@ impl Schedule {
             V::Null
         }
     }
+    pub fn forget(&mut self, id: &str) {
+        self.queue.retain(|(key, _)| key != id);
+        self.due.remove(id);
+    }
     pub fn next(&self, r: &V, enabled: bool) -> V {
-        if enabled && r["needsReauth"] != true {
+        if enabled && r["disabled"] != true && r["needsReauth"] != true {
             json!(self.due.get(text(&r["id"])).map(|d| (*d).max(self.backoff)))
         } else {
             V::Null
@@ -147,7 +151,8 @@ impl Core {
             return Ok(json!({"ran":false,"refreshed":0}));
         }
         for row in self.store.rows() {
-            if row["needsReauth"] != true
+            if row["disabled"] != true
+                && row["needsReauth"] != true
                 && ms() - time(&row["quotaSnapshot"]["checkedAt"]) >= 900000
             {
                 self.schedule.push(text(&row["id"]), Job::Check)
@@ -280,7 +285,7 @@ impl Core {
         if t >= s.keep || t >= s.subscription || t >= s.automatic || s.due.is_empty() {
             s.due.retain(|id, _| self.store.pos(id).is_ok());
             for r in self.store.rows() {
-                if r["needsReauth"] == true {
+                if r["disabled"] == true || r["needsReauth"] == true {
                     continue;
                 }
                 let id = text(&r["id"]);

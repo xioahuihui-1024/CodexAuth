@@ -1538,8 +1538,6 @@ html:lang(en) #mobileOpen span[lang="zh"],html:not(:lang(en)) #mobileOpen span[l
 
 #accountsPage .account-toolbar h2 { flex:none; }
 #accountsPage .account-filter { min-width:0; width:clamp(92px,18vw,240px); height:32px; margin-left:auto; padding:0 11px; font-size:13px; border:1px solid var(--line); background:var(--surface); border-radius:9px; }
-.queue-order { flex:none; color:#3459a2; font-size:12px; padding:5px 8px; background:#e7effe; border:0; border-radius:8px; }
-.queue-rank { flex:none; color:#315baf; font:600 12px var(--font-mono); }
 .pace-summary { min-width:0; max-width:38%; margin-left:auto; text-align:right; font-size:12px; color:#d4dcf6; }
 .pace-summary > * { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .pace-summary strong { color:#b7f4d5; font-size:13px; margin-bottom:4px; }
@@ -1711,3 +1709,19 @@ html:lang(en) #mobileOpen span[lang="zh"],html:not(:lang(en)) #mobileOpen span[l
 #accountList .account-action.primary { color:#2359bf; background:#edf4ff; border-color:#e6eefc; box-shadow:none; }
 #accountList .account-action.primary:hover { background:#dceafe; }
 #accountList .account-expand-cue,#accountList .account-more { box-shadow:none; }
+
+/* Weekly capacity stays prominent. Keep short-window warnings visible. */
+#accountList .quota-pair { grid-template-columns:minmax(0,1fr) minmax(88px,29%); align-items:center; gap:16px }
+#accountList .quota-gauge[data-window=weekly] { order:-1; row-gap:3px }
+#accountList [data-window=weekly] .quota-track { height:5px }
+#accountList .quota-gauge[data-window=session] { display:flex; flex-direction:column; gap:1px; align-items:flex-start; line-height:1.45; font-size:12px }
+#accountList [data-window=session] strong { font-size:13px; font-weight:600 }
+#accountList [data-window=session][data-tone=session] strong { color:var(--muted) }
+#accountList [data-window=session] .quota-track,
+#accountList [data-window=session]:not(.cooling):not(.paused) small { display:none }
+#accountList [data-window=session] small { font-size:11px }
+#accountList .is-disabled .account-quota-preview { opacity:.56; filter:grayscale(1) }
+#accountList .is-disabled .account-name { color:var(--muted) }
+.plan-badge[data-status=disabled] { background:#edf0f4; color:#576579 }
+#toggleDisabledBtn:disabled { opacity:.5; cursor:default }
+#accountMenu button[hidden] { display:none }

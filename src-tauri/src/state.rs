@@ -102,6 +102,7 @@ impl Core {
             v[f] = r["identity"][f].clone()
         }
         v["isActive"] = json!(!k.is_empty() && key(&r["identity"]) == k);
+        v["disabled"] = json!(r["disabled"] == true);
         v["needsReauth"] = json!(r["needsReauth"] == true);
         let t = time(&r["accessTokenExpiresAt"]);
         if t > 0 {
@@ -188,6 +189,7 @@ impl Core {
             .store
             .rows()
             .iter()
+            .filter(|r| r["disabled"] != true)
             .map(|r| {
                 let mut v = self.public_row(r, &k);
                 let mut row = select(
@@ -222,6 +224,7 @@ impl Core {
             .store
             .rows()
             .iter()
+            .filter(|r| r["disabled"] != true)
             .map(|r| {
                 json!({
                     "id": r["id"], "displayName": r["displayName"],
