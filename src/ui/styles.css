@@ -1652,6 +1652,8 @@ html:lang(en) #mobileOpen span[lang="zh"],html:not(:lang(en)) #mobileOpen span[l
 .account-groups button,.event-controls button { font:550 12px/19px system-ui; color:#58687d; padding:3px 12px; border:0; border-radius:8px; background:transparent; cursor:pointer; }
 :is(.account-groups,.event-controls) button[aria-pressed=true] { color:#214b98; background:#fff; box-shadow:0 1px 4px #23375120; }
 .quota-gauge[data-tone=weekly] { --tone:#128c7c; }
+.quota-gauge.paused { --tone:var(--muted); }
+.quota-gauge.paused .quota-track div { background:#a1a7b2; }
 .quota-gauge.cooling { --tone:#7450bb; }
 .quota-gauge.cooling .quota-track { background:#eee9fa; }
 .quota-gauge.cooling .quota-track div { margin-left:auto; background:repeating-linear-gradient(120deg,#8363c9 0 4px,#b8a4e9 4px 8px); }

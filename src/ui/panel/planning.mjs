@@ -86,7 +86,7 @@ function filterAccounts() {
 function updateQueue(now) {
   const all = [...entries.values()];
   const current = all.find(e => e.account.isActive);
-  const candidates = all.filter(e => !e.account.isActive && Array.isArray(e.account.switchKey));
+  const candidates = all.filter(e => !e.account.isActive && !weeklyBlocked(e.account, now) && Array.isArray(e.account.switchKey));
   // If a deadline crossed while the view was open, treat it as unverified.
   function key({ account }) {
     const k = account.switchKey;
@@ -125,7 +125,13 @@ function updateQueue(now) {
   filterAccounts();
 }
 
-function drawWindow(metric, kind, data, now) {
+function weeklyBlocked(account, now) {
+  const week = account.quotaSnapshot?.weekly;
+  return week?.windowMinutes === 10080 && week.resetsAt * 1000 > now &&
+    q.displayRemainingPercent(week) === 0;
+}
+
+function drawWindow(metric, kind, data, now, weeklyLock) {
   const left = q.displayRemainingPercent(data);
   const expired = data?.resetsAt > 0 && data.resetsAt * 1000 <= now;
   const uncertain = expired || left === null;
@@ -141,6 +147,13 @@ function drawWindow(metric, kind, data, now) {
   metric.root.classList.toggle("cooling", cooling);
   const waiting = cooling ? Math.min(100, (data.resetsAt * 1000 - now) / (minutes * 60000) * 100) : 0;
   metric.fill.style.width = (cooling ? waiting : uncertain ? 0 : left) + "%";
+  const paused = weeklyLock && kind === "session" && !uncertain && left > 0;
+  metric.root.classList.toggle("paused", paused);
+  if (paused) {
+    const en = document.documentElement.lang === "en";
+    metric.root.title += " · " + countdown(data, now);
+    setText(metric.time, en ? "Weekly limit reached" : "周额度用尽 · 暂不可用");
+  }
   if (cooling) {
     const en = document.documentElement.lang === "en";
     setText(metric.time, (en ? "Cooling · " : "冷却 · ") + countdown(data, now));
@@ -210,7 +223,8 @@ export function refreshPlan() {
   for (const [id, entry] of entries) {
     const { account, card, gauges, badge } = entry;
     if (!list.contains(card)) { entries.delete(id); continue; }
-    gauges.forEach(g => drawWindow(g, g.kind, account.quotaSnapshot?.[g.kind], now));
+    const weeklyLock = weeklyBlocked(account, now);
+    gauges.forEach(g => drawWindow(g, g.kind, account.quotaSnapshot?.[g.kind], now, weeklyLock));
     const status = assess(account, now);
     if (status === "ready") ready++;
     if (account.isActive) active = status;
