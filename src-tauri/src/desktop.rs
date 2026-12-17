@@ -360,7 +360,11 @@ fn permitted(label: &str, op: &str) -> bool {
     }
 }
 fn valid(op: &str, a: &V) -> bool {
-    if !a.as_array().is_some_and(|args| args.len() <= 2) || a.to_string().len() > 1024 * 1024 {
+    // Workspace actions carry the action plus its arguments; recipe-start
+    // adds a per-account profile mapping as a third element.
+    let max_args = if op == "workspace:action" { 3 } else { 2 };
+    if !a.as_array().is_some_and(|args| args.len() <= max_args) || a.to_string().len() > 1024 * 1024
+    {
         return false;
     }
     match op {
@@ -957,5 +961,26 @@ mod tests {
             "settings:update",
             &json!([{"autoSwitchCountdownSeconds":0}])
         ));
+        assert!(!valid("updates:check", &json!([null, null, null])));
+        #[cfg(windows)]
+        {
+            let profile_id = uuid::Uuid::new_v4().to_string();
+            assert!(valid(
+                "workspace:action",
+                &json!([
+                    "recipe-start",
+                    "a@example.com----pw----JBSWY3DPEHPK3PXP",
+                    [{"email":"a@example.com","id":profile_id}]
+                ])
+            ));
+            assert!(!valid(
+                "workspace:action",
+                &json!(["recipe-start", "a@example.com----pw----JBSWY3DPEHPK3PXP"])
+            ));
+            assert!(!valid(
+                "workspace:action",
+                &json!(["recipe-start", "row", [], "extra"])
+            ));
+        }
     }
 }
