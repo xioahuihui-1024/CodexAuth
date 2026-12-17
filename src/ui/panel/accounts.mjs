@@ -29,7 +29,8 @@ function createCard(id) {
   const meta = node("div", "account-meta");
   const identity = node("span");
   const switched = node("span");
-  meta.append(identity, switched);
+  const expiry = node("span", "account-expiry");
+  meta.append(identity, expiry, switched);
   main.append(line, meta);
   const preview = createGauge(id, element, line);
   const actions = node("div", "account-actions");
@@ -54,6 +55,10 @@ function createCard(id) {
     setText(identity, account.displayName !== label ? label : "");
     identity.hidden = !identity.textContent;
     identity.title = identity.textContent;
+    const subscription = q.subscriptionDisplay(account.subscription, Date.now(), true);
+    setText(expiry, subscription.label);
+    expiry.title = subscription.title;
+    expiry.classList.toggle("past", Date.parse(account.subscription?.activeUntil) <= Date.now());
     const quota = account.quotaSnapshot;
     setText(switched, account.needsReauth ? t("需要重新登录")
       : account.onlineQuotaStatus?.error ? quota ? t("更新失败 · 显示缓存") : t("更新失败")

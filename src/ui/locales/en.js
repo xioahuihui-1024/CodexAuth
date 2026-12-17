@@ -429,6 +429,7 @@
     " · 缓存": " · Cached",
     "额度已刷新，暂时无法确认重置次数。": "Quota refreshed. Reset balance could not be verified.",
     "到期 未知": "Expiry unknown",
+    "套餐权限": "Plan access",
     "暂无到期日期": "No expiry date",
     "到期 {0}": "Expires {0}",
     "\n更新 {0}": "\nUpdated {0}",
