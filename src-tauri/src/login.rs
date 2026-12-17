@@ -103,7 +103,15 @@ impl Login {
     pub(crate) fn workspace_progress(&self) -> Result<V> {
         let mut progress = json!({"state":self.status["state"]});
         if self.status["state"] == "waiting" && self.workspace.is_some() && !self.device {
+            let remaining = self.deadline.saturating_sub(ms());
+            if remaining <= 0 {
+                return Ok(json!({"state":"expired"}));
+            }
             progress["url"] = self.link()?;
+            progress["seconds"] = json!((remaining + 999) / 1000);
+        } else if self.status["state"] == "error" && self.status["message"] == "登录超时，请重试。"
+        {
+            progress["state"] = json!("expired");
         }
         Ok(progress)
     }
@@ -329,7 +337,19 @@ mod tests {
             url: "https://auth.openai.com/oauth/authorize".into(),
             ..Default::default()
         };
-        assert_eq!(login.workspace_progress().unwrap()["url"], login.url);
+        let progress = login.workspace_progress().unwrap();
+        assert_eq!(progress["url"], login.url);
+        assert!((1..=300).contains(&progress["seconds"].as_i64().unwrap()));
+        login.deadline = ms();
+        assert_eq!(
+            login.workspace_progress().unwrap(),
+            json!({"state":"expired"})
+        );
+        login.status = json!({"state":"error","message":"登录超时，请重试。"});
+        assert_eq!(
+            login.workspace_progress().unwrap(),
+            json!({"state":"expired"})
+        );
         login.status = json!({"state":"done"});
         assert_eq!(login.workspace_progress().unwrap(), json!({"state":"done"}));
     }

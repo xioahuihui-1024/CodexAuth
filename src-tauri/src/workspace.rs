@@ -542,7 +542,8 @@ fn authorization_command(
             .request("workspace-oauth-cancel", json!([device.owner]));
         tab.authorization = None;
         tab.callback.replace(None);
-        let _ = tab.view.load_url(HOME);
+        // Releasing the OAuth owner must not navigate away from a form.
+        // The user can still return to ChatGPT with the Home button.
         return Ok((reply, owner));
     }
     Ok((
@@ -1640,6 +1641,16 @@ async fn recipe_authorize(w: &WebviewWindow) -> Result<()> {
     }
     let progress = match boxed_action(w, json!(["auth-status", tab_id])).await {
         Ok(progress) => progress,
+        Err(_) if snapshot.12 => {
+            // A temporary status failure must not close manual verification.
+            // Keep the existing deadline and continue polling without touching the page.
+            if let Some(run) = recipe_lock().as_mut() {
+                if run.active() && run.phase == RecipePhase::Authorize && run.manual_phone {
+                    run.message = "暂时无法读取授权状态，正在重试。请保留右侧页面。".into();
+                }
+            }
+            return Ok(());
+        }
         Err(error) => {
             recipe_fail_current(w, format!("官方授权状态读取失败：{}", error.message)).await;
             return Ok(());

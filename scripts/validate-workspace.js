@@ -69,7 +69,11 @@ async function test() {
         auth=true;
         return {state:"starting"};
       }
-      if(action==="auth-status") return auth==="done"?{state:"done"}:{state:"waiting",};
+      if(action==="auth-status"){
+        if(window.statusFailure)throw Error("temporary");
+        if(window.expired)return {state:"expired"};
+        return auth==="done"?{state:"done"}:{state:"waiting",seconds:241};
+      }
       if(action==="cancel-auth"){auth=false;return {state:"cancelled"};}
       if(action==="navigate") address=id;
       if(action==="open") {
@@ -124,6 +128,17 @@ async function test() {
     await page.click("#authorize");
     assert.match(await page.textContent("#progress"),/确认授权/);
     assert.equal(await page.evaluate(()=>document.querySelector("#list").inert),true);
+    assert.match(await page.textContent("#progress"),/241/);
+    await page.evaluate(()=>{window.statusFailure=true;});
+    await page.waitForFunction(()=>document.getElementById("progress").textContent.includes("重试"));
+    assert.ok(await page.isVisible("#verification"));
+    await page.evaluate(()=>{window.statusFailure=false;});
+    await page.waitForFunction(()=>document.getElementById("progress").textContent.includes("确认授权"));
+    await page.evaluate(()=>{window.expired=true;});
+    await page.waitForSelector("#verification",{state:"hidden"});
+    assert.match(await page.innerText("#notice"),/超时.*页面已保留/);
+    await page.evaluate(()=>{window.expired=false;});
+    await page.click("#authorize");
     await page.click("#stop");
     assert.equal(await page.locator("#verification").isVisible(),false);
     await page.click("#authorize");

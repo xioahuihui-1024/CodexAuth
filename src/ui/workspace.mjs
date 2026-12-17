@@ -270,9 +270,10 @@ function renderState(data){
   for(const key of ["back","forward","reload","home","pause"])
     by(key).disabled=!data.id || data[key]===false || (!!authorizing && key!=="reload");
 }
-let authorizing=false, polling=false, stopping=false;
+let authorizing=false, polling=false, stopping=false, authAttempt=0;
 const invoke=(...args)=>window.__TAURI_INTERNALS__.invoke("bridge",{op:"workspace:action",args});
 function lockAuth(value){
+  authAttempt++;
   authorizing=value;
   by("verification").hidden=!value;
   for(const id of ["list","add","editor","archives","find","batch"]) by(id).inert=value;
@@ -292,17 +293,27 @@ async function stopAuth(message){
 async function pollAuth(){
   if(!authorizing || polling || stopping) return;
   polling=true;
+  const attempt=authAttempt;
   try {
     const result=await invoke("auth-status",active.id);
+    if(attempt!==authAttempt) return;
     if(!authorizing || stopping) return;
     if(result.state==="waiting"){
-      by("progress").textContent=l("在右侧核对账号并确认授权，完成后会自动添加。","Check your account and confirm on the right.");
+      const time=Number.isInteger(result.seconds)?l(" 剩余 "+result.seconds+" 秒"," "+result.seconds+"s left"):"";
+      by("progress").textContent=l("请在右侧手动完成手机号验证（如有）并确认授权。","Complete any phone verification and confirm on the right.")+time;
     }else if(result.state==="done"){
       await stopAuth(l("账号已保存，当前 Codex 登录未改变。","Saved. Active Codex account unchanged."));
+    }else if(result.state==="expired"){
+      await stopAuth(l("本次授权已超时。页面已保留，完成绑定后请重新点击「添加到 CapySwitch」。","Authorization expired. Finish linking on this page, then select Add to CapySwitch again."));
+    }else if(result.state==="cancelled" || result.state==="error"){
+      await stopAuth(result.state==="cancelled"?l("授权已取消，页面已保留。","Authorization cancelled. Page kept open."):l("官方登录未完成。页面已保留，完成验证后可重新发起授权。","Sign-in did not complete. Finish verification on this page and try again."));
     }else if(result.state!=="starting"){
-      await stopAuth(result.state==="cancelled"?l("授权已取消","Authorization cancelled"):l("授权未完成或已超时。","Authorization did not complete or timed out."));
+      throw Error("Unknown authorization status");
     }
-  }catch{ await stopAuth(l("授权页面无法打开。可返回账号页使用官方浏览器流程。","Could not open authorization. Use Accounts for browser sign-in.")); }
+  }catch{
+    if(attempt===authAttempt && authorizing && !stopping)
+      by("progress").textContent=l("暂时无法读取授权状态，正在重试。请保留右侧页面。","Retrying authorization status. Keep the page open.");
+  }
   finally {polling=false;}
 }
 by("authorize").onclick=async()=>{
