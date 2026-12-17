@@ -17,6 +17,8 @@ async function test() {
     }};
   `);
   try {
+    // Cold Chromium startup on hosted runners can exceed the interaction timeout.
+    page.setDefaultNavigationTimeout(30000);
     page.setDefaultTimeout(3500);
     await page.goto("https://ui.test/workspace.html");
     for (const name of ["个人开发","团队协作","文档整理"]) {
