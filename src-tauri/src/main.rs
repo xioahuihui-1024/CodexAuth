@@ -26,6 +26,7 @@ mod updates;
 mod windows;
 #[cfg(windows)]
 mod workspace;
+#[cfg(windows)]
 mod workspace_recipe;
 use error::{Fail, Result};
 fn main() {

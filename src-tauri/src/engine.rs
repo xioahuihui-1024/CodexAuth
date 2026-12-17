@@ -422,6 +422,7 @@ impl Core {
         });
     }
     fn present_update(&mut self, res: Result<V>, auto: bool) -> Result<V> {
+        #[allow(unused_mut)]
         let mut data = res.unwrap_or_else(|_| json!({"ok":false}));
         let ok = data["ok"] == true;
         let upstream = data["upstreamNew"] == true;
