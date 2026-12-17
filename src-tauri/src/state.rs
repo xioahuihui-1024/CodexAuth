@@ -187,9 +187,12 @@ impl Core {
                         "planType",
                         "isActive",
                         "lastSwitchedAt",
+                        "needsReauth",
+                        "quotaPace",
                         "onlineQuotaStatus",
                     ],
                 );
+                row["eligible"] = json!(self.switch_key(r).is_some());
                 row["subscription"] = if r["subscription"]["activeUntil"].is_string() {
                     r["subscription"].clone()
                 } else {

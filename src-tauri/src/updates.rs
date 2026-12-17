@@ -40,9 +40,14 @@ fn release(r: &V) -> Option<V> {
             && a["state"] == "uploaded"
             && a["size"].as_u64().is_some_and(|v| v > 0)
     })?;
+    let signature = text(&r["body"])
+        .split_once("<!-- capyswitch-rsa:")
+        .and_then(|(_, rest)| rest.split_once(" -->"))
+        .map(|x| x.0)
+        .unwrap_or_default();
     let cmp = version.cmp(&Version::parse(VERSION).ok()?) as i8;
     Some(
-        json!({"ok":true,"latestVersion":number,"comparison":cmp,"release":format!("{base}/tag/{tag}"),"url":url}),
+        json!({"ok":true,"latestVersion":number,"comparison":cmp,"release":format!("{base}/tag/{tag}"),"url":url,"signature":signature}),
     )
 }
 fn fork_release() -> Result<V> {
@@ -103,6 +108,68 @@ pub fn check() -> Result<V> {
         data["upstreamVersion"] = json!(v.to_string());
     }
     Ok(data)
+}
+
+#[cfg(windows)]
+pub fn download(data: &V) -> Result<tempfile::TempPath> {
+    use std::io::{Read, Write};
+    let version = text(&data["latestVersion"]);
+    if Version::parse(version).map_err(|_| "Invalid version")?
+        <= Version::parse(VERSION).map_err(|_| "Invalid version")?
+        || text(&data["signature"]).is_empty()
+    {
+        return Err("Invalid update metadata".into());
+    }
+    let client = reqwest::blocking::Client::builder()
+        .https_only(true)
+        .timeout(std::time::Duration::from_secs(120))
+        .build()
+        .map_err(|_| "HTTPS")?;
+    let response = client
+        .get(text(&data["url"]))
+        .header("User-Agent", "CapySwitch")
+        .send()
+        .and_then(|r| r.error_for_status())
+        .map_err(|_| "Download")?;
+    let mut bytes = Vec::new();
+    response.take(64 * 1024 * 1024).read_to_end(&mut bytes)?;
+    if bytes.len() >= 64 * 1024 * 1024 || !verified(&bytes, version, text(&data["signature"])) {
+        return Err("Invalid installer signature".into());
+    }
+    let mut f = tempfile::Builder::new()
+        .prefix("CapySwitch-")
+        .suffix(".exe")
+        .tempfile()?;
+    f.write_all(&bytes)?;
+    f.as_file().sync_all()?;
+    Ok(f.into_temp_path())
+}
+
+#[cfg(any(windows, test))]
+fn verified(bytes: &[u8], version: &str, sig: &str) -> bool {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use sha2::{Digest, Sha256};
+    let Ok(key) = STANDARD.decode(include_str!("update-public.txt").trim()) else {
+        return false;
+    };
+    let Ok(signature) = STANDARD.decode(sig) else {
+        return false;
+    };
+    let message = format!("CapySwitch-Setup-{version}.exe {:x}", Sha256::digest(bytes));
+    ring::signature::UnparsedPublicKey::new(&ring::signature::RSA_PKCS1_2048_8192_SHA256, key)
+        .verify(message.as_bytes(), &signature)
+        .is_ok()
+}
+
+#[cfg(test)]
+#[test]
+fn rejects_unverified_installer() {
+    let signature="peupggHKGO53it7wBbHt6wbyrf0srgTPmsfJ2XTzqA2VhayFRRdnueMtWQ+xNNcBiATRCDVZwO8TvmFdenyddXp71HiNkVzwpHroTWDCwwKRzBlkUisM6FBfjY+5P7Gbp9bab8NNwoI/W7RsItfp6S9Uj7bwxv4nYPbOJPAyE5e8xeKMXZy5hyehnO6n0C+Q/qPW35+AB5zqVNrl4+5HGdCDhjVsrNt2Dy1xkRxNgWJnVY4kF97YysWKDMQSPOXniFCMR4pX5/f04eiS3EVRzMtcql2Qm55aQaAHksEwI20NywbkYCCzEahrWchAJSEoVcMexrKt1nOrQb0RdfisP8H95pDCCAuTSc4/IQf6HTK4P4EGup08jI43E+91OHpBWvehBk5ZCaMvPy3PUMjyVfXP+ZXkiKAVSq67b+r+7ANSN8Xw3GcgkOkTUtK6yDOkIv/99NyKv32cYSL4GD8tu7n9sYqpchJE2PxYIqdpkVG7/cSlm03FM0Ajp6W+ibft";
+    let fixture = b"CapySwitch update verification fixture";
+    assert!(verified(fixture, "0.0.0", signature));
+    assert!(!verified(fixture, "0.0.1", signature));
+    assert!(!verified(b"changed", "0.0.0", signature));
+    assert!(!verified(b"fake", "9.9.9", "YWJj"));
 }
 
 #[cfg(test)]

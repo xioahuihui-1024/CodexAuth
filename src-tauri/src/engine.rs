@@ -17,6 +17,8 @@ pub enum Event {
     Deliver(V),
     ChildEnded(u64),
     Stop,
+    #[cfg(windows)]
+    Installer(Result<tempfile::TempPath>),
     Update(Result<V>, bool, Option<Answer>),
     Gravity(Box<crate::antigravity::GravityEvent>),
 }
@@ -402,8 +404,8 @@ impl Core {
             let _ = tx.send(Event::Update(updates::check(), automatic, reply));
         });
     }
-    fn present_update(&self, res: Result<V>, auto: bool) -> Result<V> {
-        let data = res.unwrap_or_else(|_| json!({"ok":false}));
+    fn present_update(&mut self, res: Result<V>, auto: bool) -> Result<V> {
+        let mut data = res.unwrap_or_else(|_| json!({"ok":false}));
         let ok = data["ok"] == true;
         let upstream = data["upstreamNew"] == true;
         let newer = data["comparison"] == 1;
@@ -435,7 +437,11 @@ impl Core {
         };
         let buttons = if newer {
             json!([
-                self.tr("下载更新", "Download"),
+                if cfg!(windows) {
+                    self.tr("更新并重启", "Install & restart")
+                } else {
+                    self.tr("下载更新", "Download")
+                },
                 self.tr("更新说明", "Release notes"),
                 self.tr("稍后", "Later")
             ])
@@ -453,7 +459,24 @@ impl Core {
         if upstream && !ok {
             detail.push_str(self.tr("\n定制版检查失败", "\nCustom update check failed"));
         }
+        if newer && cfg!(windows) {
+            detail.push_str(self.tr(
+                "\n自动下载并验证签名，安装后重启 CapySwitch。",
+                " \nDownloads and verifies the installer, then restarts CapySwitch.",
+            ));
+        }
         let response=self.dialog("message",json!([{"title":"CapySwitch","language":self.store.setting("language"),"message":msg,"detail":detail,"buttons":buttons,"cancelId":if newer{2}else{0},"defaultId":if auto{2}else{0},"primaryId":0}]))?;
+        #[cfg(windows)]
+        if newer && response["response"] == 0 {
+            data["installing"] = json!(true);
+            self.update_pending = true;
+            let tx = self.tx.clone();
+            let release = data.clone();
+            thread::spawn(move || {
+                let _ = tx.send(Event::Installer(updates::download(&release)));
+            });
+            return Ok(data);
+        }
         if newer && matches!(response["response"].as_u64(), Some(0 | 1)) {
             self.dialog(
                 "open",
@@ -508,6 +531,32 @@ fn run(
             Ok(Event::Update(result, auto, reply)) => {
                 core.update_pending = false;
                 answer(reply, core.present_update(result, auto))
+            }
+            #[cfg(windows)]
+            Ok(Event::Installer(result)) => {
+                core.update_pending = false;
+                if active {
+                    let installed = result.and_then(|path| {
+                        if core.login.busy()
+                            || core.store.root.join("switch.pending").try_exists()?
+                        {
+                            return Err("busy".into());
+                        }
+                        core.flush()?;
+                        std::process::Command::new(&path)
+                            .args(["/P", "/UPDATE", "/R"])
+                            .spawn()?;
+                        let _ = path.keep();
+                        Ok(())
+                    });
+                    if let Some(app) = core.app.as_ref() {
+                        if installed.is_ok() {
+                            desktop::quit(app);
+                        } else {
+                            desktop::alert(app,core.tr("更新未安装。请确认网络、签名及登录切换状态后重试。","Update not installed. Check network, signature and account activity, then retry."));
+                        }
+                    }
+                }
             }
             #[cfg(windows)]
             Ok(Event::Mobile(packet, reply)) => {

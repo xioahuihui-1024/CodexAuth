@@ -1614,3 +1614,27 @@ html:lang(en) #mobileOpen span[lang="zh"],html:not(:lang(en)) #mobileOpen span[l
 }
 .quota-filters button:nth-child(3)::before { background:#f39528; }
 .quota-filters button:nth-child(4)::before { background:#94a3b8; }
+#pool { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+#pool article {
+  --tone:#625bc5;
+  padding:13px 15px; border-radius:15px; position:relative;
+  border:1px solid var(--line-soft); background:linear-gradient(125deg,color-mix(in srgb,var(--tone) 7%,white),white 84%);
+  font-size:12px; font-weight:600; color:#46536a;
+}
+#pool article:nth-child(2) { --tone:#246ce0; }
+#pool article:nth-child(3) { --tone:#078071; }
+#pool strong { display:block; margin:6px 0; font:700 clamp(17px,2.4vw,26px)/1.25 system-ui; color:#182338; }
+#pool article div { height:5px; border-radius:9px; background:#e5eaf3; margin:8px 0; }
+#pool i { display:block; height:100%; border-radius:inherit; background:var(--tone); }
+#pool small { font-size:11px; font-weight:450; }
+#pool article:last-child { background:radial-gradient(circle at 100% 0,#266a84,transparent 85%),#172744; color:#c7dced; }
+#pool article:last-child strong { color:white; margin:10px 0 15px; }
+#pool em { position:absolute; top:12px; right:10px; color:#80ebd3; font:500 10px system-ui; }
+.current-breakdown { margin:10px 0 0; }
+.current-breakdown summary { cursor:pointer; color:#495875; font-size:12px; }
+.current-breakdown .section-head { margin:4px 0; }
+.current-breakdown h2 { display:none; }
+#usagePage .all-accounts-section { margin-top:9px; flex:1 1 auto; }
+#usagePage > .all-accounts-heading { margin-top:12px; margin-bottom:10px; }
+#usagePage .current-breakdown { max-height:32vh; overflow:auto; }
+@media(max-width:880px) { #pool em { display:none; } #pool article { padding:10px; } }

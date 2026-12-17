@@ -43,7 +43,8 @@ fn open(root: &Path) -> Result<Connection> {
     c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA cache_size=-1024;
  CREATE TABLE IF NOT EXISTS switches(at INTEGER PRIMARY KEY, owner TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS usage(at INTEGER, cumulative INTEGER, input INTEGER, cached INTEGER, output INTEGER, reasoning INTEGER, PRIMARY KEY(at,cumulative,input,cached,output,reasoning)) WITHOUT ROWID;
- CREATE TABLE IF NOT EXISTS files(id TEXT PRIMARY KEY, size INTEGER, modified INTEGER, offset INTEGER, previous INTEGER);")?;
+ CREATE TABLE IF NOT EXISTS index_v2(id TEXT PRIMARY KEY, size INTEGER, modified INTEGER, offset INTEGER, previous INTEGER, thread TEXT, model TEXT);
+ CREATE TABLE IF NOT EXISTS dimensions(at INTEGER,cumulative INTEGER,input INTEGER,cached INTEGER,output INTEGER,reasoning INTEGER, thread TEXT, model TEXT, PRIMARY KEY(at,cumulative,input,cached,output,reasoning)) WITHOUT ROWID;")?;
     Ok(c)
 }
 impl Store {
@@ -160,6 +161,26 @@ impl Store {
             return Ok(json!({"unchanged":true,"updated":status.checked}));
         }
         let mut v = report(&self.root)?;
+        // Resolve titles at display time, never save conversation text in the ledger.
+        if let Ok(db) =
+            crate::data::database(&self.home, "state").and_then(|path| crate::data::readonly(&path))
+        {
+            if let Ok(mut stmt) = db.prepare(
+                "SELECT substr(coalesce(nullif(name,''),title,''),1,100) FROM threads WHERE id=?",
+            ) {
+                let mut names = serde_json::Map::new();
+                for row in v["breakdown"].as_array().into_iter().flatten() {
+                    let id = row[2].as_str().unwrap_or_default();
+                    if !id.is_empty() && !names.contains_key(id) {
+                        let title = stmt
+                            .query_row([id], |r| r.get::<_, String>(0))
+                            .unwrap_or_default();
+                        names.insert(id.to_owned(), json!(title));
+                    }
+                }
+                v["titles"] = V::Object(names);
+            }
+        }
         v["version"] = json!(status.version);
         v["updated"] = json!(status.checked);
         v["errors"] = json!(status.errors);
@@ -211,20 +232,30 @@ fn ingest(c: &mut Connection, p: &Path) -> Result<()> {
         .unwrap_or_default()
         .as_nanos() as i64;
     let id = hash(&p.to_string_lossy());
-    let old: Option<(u64, i64, u64, u64)> = c
+    let old: Option<(u64, i64, u64, u64, String, String)> = c
         .query_row(
-            "SELECT size,modified,offset,previous FROM files WHERE id=?",
+            "SELECT size,modified,offset,previous,thread,model FROM index_v2 WHERE id=?",
             [&id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
         )
         .optional()?;
-    if old.is_some_and(|x| x.0 == size && x.1 == stamp) {
+    if old.as_ref().is_some_and(|x| x.0 == size && x.1 == stamp) {
         return Ok(());
     }
     let compressed = p.extension().is_some_and(|s| s == "zst");
-    let (mut offset, mut previous) = old
+    let (mut offset, mut previous, mut thread, mut model) = old
         .filter(|x| !compressed && x.0 < size)
-        .map_or((0, 0), |x| (x.2, x.3));
+        .map(|x| (x.2, x.3, x.4, x.5))
+        .unwrap_or_default();
     f.seek(SeekFrom::Start(offset))?;
     let limited = f.take(size - offset);
     let input: Box<dyn Read> = if compressed {
@@ -252,6 +283,31 @@ fn ingest(c: &mut Connection, p: &Path) -> Result<()> {
             break;
         }
         offset += n as u64;
+        let header = &line[..line.len().min(256)];
+        if header
+            .windows(14)
+            .any(|s| s == b"\"session_meta\"" || s == b"\"turn_context\"")
+        {
+            if let Ok(v) = serde_json::from_slice::<V>(&line) {
+                let field = |key: &str| {
+                    v["payload"][key]
+                        .as_str()
+                        .unwrap_or_default()
+                        .chars()
+                        .take(96)
+                        .collect::<String>()
+                };
+                if v["type"] == "session_meta" {
+                    thread = field("id");
+                    model.clear();
+                    continue;
+                }
+                if v["type"] == "turn_context" {
+                    model = field("model");
+                    continue;
+                }
+            }
+        }
         if !line.windows(13).any(|s| s == b"\"token_count\"") {
             continue;
         }
@@ -278,15 +334,19 @@ fn ingest(c: &mut Connection, p: &Path) -> Result<()> {
             continue;
         }
         batch.push((
-            at,
-            total,
-            i,
-            u["cached_input_tokens"].as_i64().unwrap_or(0).clamp(0, i),
-            o,
-            u["reasoning_output_tokens"]
-                .as_i64()
-                .unwrap_or(0)
-                .clamp(0, o),
+            (
+                at,
+                total,
+                i,
+                u["cached_input_tokens"].as_i64().unwrap_or(0).clamp(0, i),
+                o,
+                u["reasoning_output_tokens"]
+                    .as_i64()
+                    .unwrap_or(0)
+                    .clamp(0, o),
+            ),
+            thread.clone(),
+            model.clone(),
         ));
         // Bounded batches also limit time holding SQLite's write lock. Replaying a
         // batch after an interrupted scan is safe because event keys are unique.
@@ -299,18 +359,26 @@ fn ingest(c: &mut Connection, p: &Path) -> Result<()> {
     let tx = c.transaction()?;
     append_events(&tx, &mut batch)?;
     tx.execute(
-        "INSERT OR REPLACE INTO files VALUES(?,?,?,?,?)",
-        params![id, size, stamp, offset, previous],
+        "INSERT OR REPLACE INTO index_v2 VALUES(?,?,?,?,?,?,?)",
+        params![id, size, stamp, offset, previous, thread, model],
     )?;
     tx.commit()?;
     Ok(())
 }
 type EventRow = (i64, u64, i64, i64, i64, i64);
-fn append_events(tx: &rusqlite::Transaction<'_>, batch: &mut Vec<EventRow>) -> Result<()> {
+fn append_events(
+    tx: &rusqlite::Transaction<'_>,
+    batch: &mut Vec<(EventRow, String, String)>,
+) -> Result<()> {
     if !batch.is_empty() {
         let mut stmt = tx.prepare_cached("INSERT OR IGNORE INTO usage VALUES(?,?,?,?,?,?)")?;
-        for row in batch.drain(..) {
+        let mut dims =
+            tx.prepare_cached("INSERT OR IGNORE INTO dimensions VALUES(?,?,?,?,?,?,?,?)")?;
+        for (row, thread, model) in batch.drain(..) {
             stmt.execute(row)?;
+            dims.execute(params![
+                row.0, row.1, row.2, row.3, row.4, row.5, thread, model
+            ])?;
         }
     }
     Ok(())
@@ -342,7 +410,25 @@ fn report(root: &Path) -> Result<V> {
             ]))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(json!({"rows":rows}))
+    let mut stmt=c.prepare("SELECT date(u.at/1000,'unixepoch','localtime') AS day,
+ coalesce((SELECT owner FROM switches WHERE switches.at<=u.at ORDER BY switches.at DESC LIMIT 1),'') AS who,
+ coalesce(thread,''),coalesce(model,''),sum(u.input),sum(u.output),count(*)
+ FROM usage u LEFT JOIN dimensions USING(at,cumulative,input,cached,output,reasoning)
+ GROUP BY day,who,thread,model ORDER BY day")?;
+    let breakdown = stmt
+        .query_map([], |r| {
+            Ok(json!([
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, i64>(5)?,
+                r.get::<_, i64>(6)?
+            ]))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(json!({"rows":rows,"breakdown":breakdown}))
 }
 
 #[cfg(test)]
@@ -352,6 +438,24 @@ mod tests {
     fn scan(root: &Path, home: &Path) -> Result<V> {
         index_files(root, home)?;
         report(root)
+    }
+    #[test]
+    fn attribution_survives_incremental_reads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let folder = dir.join("sessions");
+        fs::create_dir(&folder).unwrap();
+        let path = folder.join("rollout-abc.jsonl");
+        let mut log="{\"type\":\"session_meta\",\"payload\":{\"id\":\"abc\"}}\n{\"type\":\"turn_context\",\"payload\":{\"model\":\"test\"}}\n".to_owned();
+        log += &line(1760000000000, 100);
+        fs::write(&path, &log).unwrap();
+        scan(dir, dir).unwrap();
+        log += &line(1760000000001, 200);
+        fs::write(&path, &log).unwrap();
+        let r = scan(dir, dir).unwrap();
+        assert_eq!(r["breakdown"][0][2], "abc");
+        assert_eq!(r["breakdown"][0][3], "test");
+        assert_eq!(r["breakdown"][0][6], 2);
     }
     #[test]
     fn bounded_import_and_idle_scan_preserve_history() {

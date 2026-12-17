@@ -1,3 +1,4 @@
+import { renderPool, capacity } from "./capacity.mjs";
 import { showPlan, countdown, forecast } from "./quota-display.mjs";
 import { readAccountSnapshot } from "../shared/refresh.mjs";
 import { createMeter, renderQuotaWindows } from "../shared/meters.mjs";
@@ -91,6 +92,7 @@ function scheduleSummary() {
 }
 
 function applyFilters() {
+  renderPool(lastAccounts, overviewQuotaFailure);
   const counts = { all: 0, ok: 0, low: 0, check: 0 };
   const now = Date.now() / 1000;
   for (const card of els.allAccountsGrid.children) {
@@ -146,14 +148,17 @@ function createOverviewCard() {
       account.needsReauth ? t("需要重新登录") : failure || quota?.error || account.onlineQuotaStatus?.error ? t("更新失败") : "",
       q.quotaFreshnessLabel(failure && quota ? { ...quota, source: "account-cache" } : quota),
     ].filter(Boolean).join(" · "));
-    note.title = failure ? t(failure) : note.textContent;
+
     session.update(quota?.session);
     weekly.update(quota?.weekly);
     for (const [kind, row] of [["session", session.element], ["weekly", weekly.element]]) {
       decorate(row, row.querySelector("strong"), row.lastElementChild, quota?.[kind], kind);
     }
     const windows = [quota?.session, quota?.weekly];
-    const known = windows.every(w => q.displayRemainingPercent(w) != null && w.resetsAt * 1000 > Date.now());
+    const info = capacity(account, failure);
+    const known = !info.reason || info.empty;
+    if (info.reason) setText(note, [info.reason, note.textContent].join(" · "));
+    note.title = failure ? t(failure) : note.textContent;
     element.dataset.group = failure || account.needsReauth || account.onlineQuotaStatus?.error || quota?.error || !known
       ? "check" : windows.some(w => q.displayRemainingPercent(w) <= 20) ? "low" : "ok";
     for (const kind of ["session", "weekly"]) element.dataset[kind] = quota?.[kind]?.resetsAt || 0;

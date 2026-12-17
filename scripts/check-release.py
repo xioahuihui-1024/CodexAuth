@@ -65,6 +65,14 @@ if "--publish" in sys.argv:
         data = subprocess.check_output(["gh","api",f"repos/{repo}/releases/assets/{a['id']}","-H","Accept: application/octet-stream"])
         require("sha256:"+hashlib.sha256(data).hexdigest()==a["digest"],"Digest mismatch")
         Path(a["name"]).write_bytes(data)
+    # Verify the same signed filename and digest enforced by the Windows client.
+    import base64
+    sig = re.search(r"<!-- capyswitch-rsa:([A-Za-z0-9+/=]+) -->",release["body"])
+    require(sig, "Missing installer signature")
+    Path("installer.sig").write_bytes(base64.b64decode(sig[1],validate=True))
+    Path("public.der").write_bytes(base64.b64decode(Path("src-tauri/src/update-public.txt").read_text().strip(),validate=True))
+    subprocess.run(["openssl","dgst","-sha256","-keyform","DER","-verify","public.der","-signature","installer.sig"],
+                   input=(exe+" "+hashlib.sha256(Path(exe).read_bytes()).hexdigest()).encode(),check=True)
     expected=[hashlib.sha256(Path(n).read_bytes()).hexdigest()+"  "+n for n in (exe,apk)]
     require(Path("SHA256SUMS.txt").read_text().splitlines()==expected,"Checksum mismatch")
     tools=Path(os.environ["ANDROID_HOME"])/"build-tools"

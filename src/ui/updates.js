@@ -31,6 +31,7 @@
     try {
       const result = await api.checkForUpdates();
       setStatus(...(result.busy ? ["另一个窗口正在检查更新"] : !result.ok ? ["检查失败，可点击重试"]
+        : result.installing ? ["正在下载并验证 v{0}，完成后自动重启", result.latestVersion]
         : result.comparison > 0 ? ["发现新版本 v{0}", result.latestVersion]
           : result.comparison === 0 ? ["当前已是最新正式版"]
             : result.comparison < 0 ? ["本机版本较新 · GitHub v{0}", result.latestVersion] : ["已检查 · GitHub v{0}", result.latestVersion]));

@@ -46,7 +46,11 @@ const sum = (row) => row[2] + row[4];
 const svgNS = "http://www.w3.org/2000/svg";
 let snapshot,
   timer,
-  view = "weekly",
+  view = "daily",
+  focusDate = "",
+  rankMode = 2,
+  rankLimit = 5,
+  offset = 0,
   historyLimit = 30,
   generation = 0;
 function el(parent, tag, cls = "", label) {
@@ -146,6 +150,14 @@ function heat(parent, days, start, end, peak) {
       rx: 3,
       class: d < start ? "outside-range" : "heat" + bin,
     });
+    if (n) {
+      cell.onmouseenter = () => {
+        parent.querySelector(".heat-info").textContent = date + "   ·   " + number(n) + " Tokens   ·   " + lang("点击查看当天","Click for day");
+      };
+      cell.onclick = () => selectDay(date);
+      cell.classList.add("live-day");
+      if (focusDate === date) cell.classList.add("chosen-day");
+    }
     svg(
       cell,
       "title",
@@ -501,6 +513,7 @@ function draw() {
     spans.set("y" + date.slice(0, 4), date.slice(0, 4));
   options(range, spans, "all");
   const yr = range.value.startsWith("y") ? range.value.slice(1) : null;
+  const paged = ["7","30","90","365"].includes(range.value);
   const from =
     range.value === "month"
       ? ordinal(iso(today).slice(0, 7) + "-01")
@@ -510,8 +523,8 @@ function draw() {
           ? ordinal(yr + "-01-01")
           : range.value === "all"
             ? Math.min(today, ordinal(data.rows[0]?.[0] || iso(today)))
-            : today - Number(range.value) + 1;
-  const end = yr ? Math.min(today, ordinal(yr + "-12-31")) : today;
+            : today - Number(range.value) + 1 - offset;
+  const end = yr ? Math.min(today, ordinal(yr + "-12-31")) : today - offset;
   const rows = data.rows.filter(
     (r) => ordinal(r[0]) >= from && ordinal(r[0]) <= end,
   );
@@ -567,6 +580,19 @@ function draw() {
   const heading = el(body, "div", "ledger-section");
   el(heading, "h3", "", lang("用量分析", "Usage analysis"));
   el(heading, "small", "", iso(from) + "  –  " + iso(end));
+  const nav = el(heading, "div", "period-nav");
+  for (const size of [7,30]) {
+    const btn = el(nav,"button",range.value === String(size) ? "selected" : "",size + lang(" 天"," days"));
+    btn.onclick = () => { range.value = String(size); range.onchange(); };
+  }
+  if (paged) {
+    for (const step of [1,-1]) {
+      const btn = el(nav, "button", "", step === 1 ? "‹" : "›");
+      btn.title = step === 1 ? lang("上一周期","Previous period") : lang("下一周期","Next period");
+      btn.disabled = step === 1 ? from <= ordinal(data.rows[0]?.[0] || iso(today)) : offset === 0;
+      btn.onclick = () => { offset += step * Number(range.value); focusDate = ""; draw(); };
+    }
+  }
   const grid = el(body, "div", "ledger-grid");
   const activity = el(grid, "section", "ledger-card activity");
   const header = el(activity, "div", "ledger-title");
@@ -628,7 +654,13 @@ function draw() {
       accounts.onchange();
     };
   }
-  if (end - from >= 27) {
+  {
+    const calendarDays = new Map();
+    for (const r of data.rows) {
+      if (accounts.value !== "*" && accounts.value !== r[1]) continue;
+      const d = ordinal(r[0]);
+      if (d >= end - 363 && d <= end) calendarDays.set(d,(calendarDays.get(d)||0)+sum(r));
+    }
     const calendar = el(body, "section", "ledger-card calendar");
     const head = el(calendar, "div", "ledger-title");
     el(head, "h3", "", lang("活动日历", "Activity"));
@@ -636,8 +668,13 @@ function draw() {
     const legend = el(head, "div", "heat-legend", lang("少", "Less"));
     for (let i = 0; i < 6; i++) el(legend, "i", "heat" + i);
     el(legend, "span", "", lang("多", "More"));
-    heat(calendar, days, from, end, peak);
+    const info = el(calendar, "div", "heat-info");
+    const caption = iso(end-363) + " — " + iso(end) + "   ·   " + calendarDays.size + lang(" 个活跃日"," active days");
+    info.textContent = caption;
+    heat(calendar, calendarDays, end-363, end, Math.max(1,...calendarDays.values()));
+    calendar.onmouseleave = () => { info.textContent = caption; };
   }
+  breakdown(data, from, end);
   const hist = el(body, "details", "ledger-card history");
   hist.open = detailsOpen;
   hist.ontoggle = () => {
@@ -657,23 +694,79 @@ function draw() {
   body.scrollTop = scroll;
   list.scrollTop = rankScroll;
 }
+function selectDay(date) {
+  focusDate = date;
+  rankLimit = 5;
+  draw();
+  body.querySelector(".breakdown").scrollIntoView({block:"nearest"});
+}
+
+function breakdown(data, from, end) {
+  const box = el(body, "section", "ledger-card breakdown");
+  const head = el(box, "div", "ledger-title");
+  el(head,"h3","",lang("用量排行","Usage ranking"));
+  if (focusDate) el(head,"button","clear-day",focusDate+" ×").onclick = () => selectDay("");
+  else el(head,"small","",iso(from)+" – "+iso(end));
+  const controls = el(head,"div","period-nav");
+  for (const [idx,label] of [[2,lang("按会话","Chat")],[3,lang("按模型","Model")]]) {
+    el(controls,"button",rankMode === idx ? "selected":"",label).onclick = () => {
+      rankMode = idx; rankLimit = 5; draw();
+    };
+  }
+  const grouped = new Map();
+  let total = 0;
+  for (const row of data.breakdown || []) {
+    if (accounts.value !== "*" && row[1] !== accounts.value) continue;
+    if (focusDate ? row[0] !== focusDate : ordinal(row[0]) < from || ordinal(row[0]) > end) continue;
+    const key = row[rankMode];
+    const item = grouped.get(key) || { input:0, output:0, total:0, events:0 };
+    item.input += row[4];
+    item.output += row[5];
+    item.total += row[4] + row[5];
+    total += row[4] + row[5];
+    item.events += row[6];
+    grouped.set(key,item);
+  }
+  if (!total) {
+    el(box,"p","ledger-note",lang("这段时间没有可分析的记录","No activity in this period"));
+    return;
+  }
+  const items = [...grouped].sort((a,b) => b[1].total-a[1].total);
+  const top = el(box,"div","rank-summary");
+  el(top,"span","",lang("共 ","Total ") + compact(total) + " Tokens");
+  el(top,"span","",lang("首位占比 ","Top share ") + (100*items[0][1].total/total).toFixed(1) + "%");
+  el(top,"span","",lang("本机用量记录 ","Local events ") + number(items.reduce((s,[,v]) => s+v.events,0)));
+  for (const [key,item] of items.slice(0,rankLimit)) {
+    const name = !key ? lang("未识别","Unknown") : rankMode === 3 ? key :
+      (!state.overviewEmailsHidden && data.titles?.[key]) || lang("会话 ","Chat ") + key.slice(-8);
+    const row = el(box,"div","usage-row");
+    el(row,"b","",name).title = name;
+    const track = el(row,"div","share-track");
+    const fill = el(track,"i");
+    fill.style.width = 100 * item.total / total + "%";
+    el(row,"span","",(100*item.total/total).toFixed(1) + "%");
+    amount(row,"strong",item.total);
+    el(row,"small","",lang("输入 ","In ")+compact(item.input)+"   ·   "+lang("输出 ","Out ")+compact(item.output));
+  }
+  if (items.length > rankLimit) el(box,"button","ghost-btn",lang("显示更多","More")).onclick = () => {
+    rankLimit += 10; draw();
+  };
+}
+
 function populateTable(hist, details) {
-  el(
-    hist,
-    "p",
-    "ledger-note",
-    lang(
-      "总量 = 输入 + 输出。缓存计入输入，推理计入输出。",
-      "Total = input + output. Cached and reasoning tokens are included.",
-    ),
-  );
+  const highest = [...details].sort((a,b) => b[1][0]+b[1][2]-a[1][0]-a[1][2])[0];
+  if (highest) {
+    const mean = [...details.values()].reduce((s,[i,,o]) => s+i+o,0) / details.size;
+    el(hist,"div","rank-summary",lang("活跃日均 ","Active day mean ") + compact(Math.round(mean)) +
+      "    ·    " + lang("峰值 ","Peak ") + highest[0] + "    ·    " + compact(highest[1][0]+highest[1][2]) + " Tokens");
+  }
   const wrap = el(hist, "div", "ledger-table"),
     table = el(wrap, "table"),
     head = el(table, "thead"),
     tr = el(head, "tr");
   for (const h of lang(
-    "日期 总量 输入 其中缓存 输出 其中推理",
-    "Date Total Input Cached Output Reasoning",
+    "日期 总量 较昨日 输入 缓存率 输出 推理占比",
+    "Date Total Change Input Cache Output Reasoning",
   ).split(" "))
     el(tr, "th", "", h);
   const tbody = el(table, "tbody");
@@ -681,8 +774,16 @@ function populateTable(hist, details) {
     .reverse()
     .slice(0, historyLimit)) {
     const line = el(tbody, "tr");
-    for (const v of [date, ...[i + o, i, c, o, r].map(number)])
-      el(line, "td", "", v);
+    const prev = details.get(iso(ordinal(date)-1));
+    const diff = prev && (i+o)/(prev[0]+prev[2])-1;
+    const link = el(el(line,"td"),"button","day-link",date);
+    link.onclick = () => selectDay(date);
+    amount(line,"td",i+o);
+    el(line,"td",diff > 0 ? "up" : "down",prev ? (diff > 0 ? "+" : "") + (100*diff).toFixed(1)+"%" : "—");
+    for (const [n,part] of [[i,c],[o,r]]) {
+      amount(line,"td",n);
+      el(line,"td","",n ? (100*part/n).toFixed(1)+"%" : "—").title = number(part) + " Tokens";
+    }
   }
   if (details.size > historyLimit)
     el(hist, "button", "ghost-btn", lang("显示更多", "Show more")).onclick =
@@ -733,6 +834,9 @@ units.onchange = () => {
 };
 accounts.onchange = range.onchange = () => {
   selected = accounts.value;
+  focusDate = "";
+  rankLimit = 5;
+  offset = 0;
   if (["1", "7", "week"].includes(range.value)) view = "daily";
   historyLimit = 30;
   draw();

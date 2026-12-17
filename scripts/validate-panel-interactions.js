@@ -77,7 +77,8 @@ function installFixture(appVersion, platform = "win32") {
         const date = [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-");
         return [date, i<12 ? "" : i%2 ? "first1" : "second", (i*797%47+1)*125000, 100000, 1000, 200, 4];
       });
-      return {rows, updated:Date.now(), accounts:[["first1","current"],["second","backup"]]};
+      return {rows, breakdown:rows.map(([date,key,i,,o],idx)=>[date,key,"chat"+idx%3,idx%2?"model-a":"model-b",i,o,4]),
+        titles:{chat0:"项目总控与集成",chat1:"桌面端数据分析",chat2:"图表交互优化"}, updated:Date.now(), accounts:[["first1","current"],["second","backup"]]};
     },
     platform,
     selectProvider: async provider => {
@@ -461,6 +462,11 @@ async function run() {
     await page.selectOption("#ledgerAccount","first1");
     await page.selectOption("#ledgerRange","7");
     assert.equal(await page.locator(".ledger-table").count(),0);
+    await page.locator(".breakdown .period-nav button").last().click();
+    assert.equal(await page.locator(".breakdown .usage-row").count(),1);
+    await page.locator(".calendar .live-day").last().click();
+    assert.equal(await page.locator(".breakdown .clear-day").count(),1);
+    await click(".breakdown .clear-day");
     await click(".history summary");
     await page.locator(".ledger-table").waitFor({timeout:2000});
     assert.equal(await page.locator(".ledger-table tbody tr").count(),4);
@@ -1084,7 +1090,10 @@ async function run() {
     assert.equal(await page.textContent("#allAccountsGrid .all-account-head strong"), "账号 1");
     await click("#overviewPrivacyBtn");
     await evaluate("document.activeElement.blur()");
-    assert.deepEqual(await positions(["#overviewRefreshBtn"]), gravityRefresh);
+    // The capacity dashboard now puts the refresh action above its summary.
+    const [refresh] = await positions(["#overviewRefreshBtn"]);
+    assert.deepEqual([refresh[0], ...refresh.slice(2)], [gravityRefresh[0][0], ...gravityRefresh[0].slice(2)]);
+    assert.ok(refresh[1] < (await positions(["#pool"]))[0][1]);
     await capture("capyswitch-codex-usage");
     await evaluate("window.beforeQuota = codexAuth.getAllAccountsQuota; codexAuth.getAllAccountsQuota = () => new Promise(resolve => window.finishQuota = resolve)");
     await click("#usageTab");
@@ -1317,7 +1326,7 @@ async function run() {
     };
     for (const [tab, list, summary] of [
       ['#accountsTab', '#accountList', '.current-account-bar'],
-      ['#usageTab', '#allAccountsGrid', '.quota-grid'],
+      ['#usageTab', '#allAccountsGrid', '#pool'],
     ]) {
       await click(tab);
       await evaluate("Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {})))");
