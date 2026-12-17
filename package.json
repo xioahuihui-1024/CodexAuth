@@ -1,6 +1,6 @@
 {
   "name": "capyswitch",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "private": true,
   "description": "CapySwitch manages Codex and Antigravity accounts on Windows and macOS.",
   "author": "GboyCode",
@@ -44,7 +44,7 @@
     "icon:validate": "node scripts/validate-icon-assets.js",
     "panel:validate": "node scripts/validate-panel-interactions.js",
     "widget:validate": "node scripts/validate-widget-interactions.js",
-    "test:ui": "npm run panel:validate && npm run widget:validate",
+    "test:ui": "node scripts/validate-workspace.js && npm run panel:validate && npm run widget:validate",
     "test": "npm run test:tauri",
     "lint": "cargo fmt --manifest-path src-tauri/Cargo.toml --check && cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings && node scripts/validate-renderer-modules.js && npm run i18n:validate && npm run glass:validate && npm run icon:validate",
     "verify": "npm run lint && npm test",

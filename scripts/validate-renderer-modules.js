@@ -18,7 +18,7 @@ function visit(file, stack = []) {
   }
 }
 
-for (const page of ["index.html", "widget.html"]) {
+for (const page of ["index.html", "widget.html", "workspace.html"]) {
   const html = fs.readFileSync(path.join(root, page), "utf8");
   const entry = html.match(/<script type="module" src="([^"]+)"/)?.[1];
   assert.ok(entry, "Missing renderer entry in " + page);

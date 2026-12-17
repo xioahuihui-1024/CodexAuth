@@ -248,6 +248,7 @@ function installFixture(appVersion, platform = "win32") {
     },
     restartCodex: async () => { fixture.calls.push(["restart"]); },
     showWidget: async () => { fixture.calls.push(["show-widget"]); }, openPath: async () => {},
+    openWorkspace: async () => { fixture.calls.push(["open-workspace"]); },
     openAppLink: async key => { fixture.calls.push(["open-link", key]); },
     showMainWindow: async provider => { fixture.calls.push(["main", provider]); },
     resizeWidget: async rows => { fixture.calls.push(["resize-widget", rows]); },
@@ -978,6 +979,8 @@ async function run() {
       list + " .account-card:first-child .account-more",
       list + " .account-card:nth-child(2) .account-action.primary",
     ]);
+    await click("#browserBtn");
+    assert.ok(await evaluate('panelFixture.calls.some(c=>c[0]==="open-workspace")'));
     const codexActions = await actionPositions("#accountsPage", "#accountList");
     const filterHeight = await evaluate("(() => { const e=document.querySelector('.account-groups'); return e.offsetHeight + parseFloat(getComputedStyle(e).marginBottom); })()");
     const [widgetBox, settingsBox, moreBox, addBox] = await positions([

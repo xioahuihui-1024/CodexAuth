@@ -473,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "capyswitch"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -518,9 +518,11 @@ dependencies = [
  "toml_edit",
  "uuid",
  "wait-timeout",
+ "webview2-com",
  "windows 0.62.2",
  "windows-sys 0.61.2",
  "winreg 0.56.0",
+ "wry",
  "zeroize",
  "zstd",
 ]

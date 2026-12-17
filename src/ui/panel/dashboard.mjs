@@ -30,9 +30,17 @@ export function wireDashboard(refreshGravity) {
   const gravity = document.getElementById("gravityTab");
   const ledger = document.getElementById("ledgerTab");
   const radar = document.getElementById("radarTab");
+  const browser = document.getElementById("browserBtn");
+  browser.onclick = async () => {
+    browser.disabled = true;
+    try { await api.openWorkspace(); }
+    catch (error) { showToast(error.message); }
+    finally { browser.disabled = false; }
+  };
   let useGravity = false;
   let usage = false;
   function labelTabs() {
+    browser.hidden = useGravity || api.platform !== "win32" || !api.openWorkspace;
     const key = useGravity ? "额度" : "总览";
     els.usageTab.dataset.i18n = key;
     els.usageTab.textContent = t(key);

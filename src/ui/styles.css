@@ -172,6 +172,8 @@ h3 {
 .top-actions .page-tab { min-width: 72px; }
 .top-actions .ghost-btn { font-size: 13px; background: var(--surface); border-color: var(--line); }
 .top-actions .ghost-btn:hover { background: var(--soft); border-color: #d0d0d6; }
+#browserBtn[hidden] { display: none; }
+#browserBtn { min-width: 64px; padding-inline: 10px; }
 #widgetBtn,
 .toolbar-actions > .ghost-btn[popovertarget="transferMenu"] { min-width: var(--action-secondary-w); }
 #settingsBtn,

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>CapySwitch · ChatGPT</title>
+  <link rel="stylesheet" href="./workspace.css">
+  <script type="module" src="./workspace.mjs"></script>
+</head>
+<body>
+  <aside>
+    <header><img src="./assets/codex-monochrome.svg" width="32" alt="">CapySwitch</header>
+    <button id="add"><span>＋</span> <b data-t="add"></b></button>
+    <input type="search" id="find" autocomplete="off">
+    <div class="label"><b data-t="profiles"></b><span id="count"></span></div>
+    <nav id="list"></nav>
+    <form id="editor" hidden>
+      <label for="alias" data-t="alias"></label>
+      <input id="alias" required maxlength="28" autocomplete="off" spellcheck="false">
+      <div class="row"><button type="button" id="cancel" data-t="cancel"></button><button class="primary" id="save"></button></div>
+    </form>
+    <div id="notice" role="status"></div>
+    <button id="archives" class="quiet"></button>
+    <footer><strong id="live"></strong><span data-t="limit"></span></footer>
+  </aside>
+  <main>
+    <section class="bar">
+      <button id="back" data-action>←</button>
+      <button id="forward" data-action>→</button>
+      <button id="reload" data-action>↻</button>
+      <button id="home" data-action>⌂</button>
+      <div id="address"><i></i><span id="host">ChatGPT</span><b id="current"></b></div>
+      <button id="pause" data-action data-t="pause"></button>
+    </section>
+    <section id="welcome">
+      <div class="intro">
+        <div class="tiles" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="eyebrow">CAPYSWITCH  /  WEBVIEW2</div>
+        <h1 data-t="title"></h1>
+        <p data-t="detail"></p>
+        <button id="resume" class="primary"></button>
+        <div class="hint" data-t="tip"></div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

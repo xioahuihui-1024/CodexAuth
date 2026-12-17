@@ -11,6 +11,19 @@
         document.querySelector("#actions button.primary-btn").click();
         return;
       }
+      if (location.pathname.endsWith("/workspace.html")) {
+        const invoke = (...args) => window.__TAURI_INTERNALS__.invoke("bridge", { op:"workspace:action", args });
+        const ids=Array.from({length:3},()=>crypto.randomUUID());
+        for (const id of ids) {
+          const snapshot=await invoke("open",id);
+          if (snapshot.id!==id || snapshot.live.length>2) throw Error("Workspace activation");
+        }
+        const status=await invoke("status");
+        if (status.live.join()!==ids.slice(1).join()) throw Error("Workspace eviction");
+        if ((await invoke("pause")).live.length) throw Error("Workspace sleep");
+        await report(true);
+        return;
+      }
       const s = await window.codexAuth.getState();
       if (s.accounts.length) throw Error("Unexpected non-empty test profile");
       for (let i = 0; i < 100 && !document.querySelector("#accountList")?.childElementCount; i++) await sleep();

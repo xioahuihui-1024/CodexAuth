@@ -62,7 +62,16 @@ pub fn build(app: &AppHandle, label: &str, page: &str) -> Result<Window> {
     if shell.smoke {
         b = b.initialization_script(include_str!("smoke.js"));
     }
-    if label == "main" {
+    if label == "workspace" {
+        if shell.smoke || cfg!(debug_assertions) {
+            b = b.data_directory(shell.root.join("test-browser-shell"));
+        }
+        b = b
+            .title("CapySwitch  ·  ChatGPT")
+            .inner_size(1180., 800.)
+            .min_inner_size(850., 580.)
+            .center();
+    } else if label == "main" {
         b = b
             .decorations(!cfg!(windows))
             .inner_size(1040., 720.)
@@ -124,6 +133,8 @@ pub fn build(app: &AppHandle, label: &str, page: &str) -> Result<Window> {
                 }
                 let _ = hide(&view);
             }
+            #[cfg(windows)]
+            WindowEvent::Destroyed if view.label() == "workspace" => crate::workspace::close(),
             WindowEvent::Destroyed if view.label() == "countdown" => {
                 app.state::<Engine>().send("countdownClosed", json!([]))
             }
@@ -161,6 +172,8 @@ pub fn show(app: &AppHandle, label: &str) -> Result<Window> {
     } else {
         let page = match label {
             "main" => "index.html",
+            #[cfg(windows)]
+            "workspace" => "workspace.html",
             "widget" => "widget.html",
             _ => return Err("窗口不存在。".into()),
         };

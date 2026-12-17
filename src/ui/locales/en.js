@@ -1,6 +1,7 @@
 (function (root) {
   const messages = {
     "雷达": "Radar",
+    "浏览器": "Browser",
     "总览": "Overview",
     "正在下载并验证 v{0}，完成后自动重启": "Downloading and verifying v{0}. CapySwitch will restart automatically.",
     "全部": "All",

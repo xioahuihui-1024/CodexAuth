@@ -40,7 +40,7 @@ pub struct Shell {
     pub pending_provider: Mutex<Option<String>>,
     pub pending_settings: AtomicBool,
     home: std::path::PathBuf,
-    root: std::path::PathBuf,
+    pub(crate) root: std::path::PathBuf,
 }
 impl Shell {
     pub fn finish(&self, id: &str, answer: Option<usize>) {
@@ -225,7 +225,7 @@ pub fn foreground(app: &AppHandle, op: &str, a: &V) -> Result<V> {
         "tray" => tray::update(app, a)?,
         "emit" => {
             for (label, w) in app.webview_windows() {
-                if label.starts_with("message-") {
+                if label.starts_with("message-") || label == "workspace" {
                     continue;
                 }
                 if a[0] == "*" || a[0] == label {
@@ -273,6 +273,12 @@ pub fn foreground(app: &AppHandle, op: &str, a: &V) -> Result<V> {
 }
 
 fn permitted(label: &str, op: &str) -> bool {
+    if label == "workspace" {
+        return cfg!(windows) && op == "workspace:action";
+    }
+    if op == "workspace:open" {
+        return label == "main";
+    }
     if label.starts_with("message-") {
         return matches!(
             op,
@@ -358,6 +364,9 @@ fn valid(op: &str, a: &V) -> bool {
         return false;
     }
     match op {
+        "workspace:open" => a.as_array().is_some_and(Vec::is_empty),
+        #[cfg(windows)]
+        "workspace:action" => crate::workspace::valid(a),
         "mobile:control" => {
             matches!(
                 a[0].as_str(),
@@ -439,7 +448,12 @@ async fn handle(w: &WebviewWindow, op: &str, a: V) -> Result<V> {
             exit(app, 2);
         } else {
             println!("WebView passed: {label}");
-            if label == "main" {
+            if label == "main" && cfg!(windows) {
+                windows::show(app, "workspace")?;
+            } else if label == "main" || label == "workspace" {
+                if label == "workspace" {
+                    w.close()?;
+                }
                 windows::show(app, "widget")?;
             } else if label == "widget" {
                 let handle = app.clone();
@@ -463,6 +477,13 @@ async fn handle(w: &WebviewWindow, op: &str, a: V) -> Result<V> {
         return Err("操作未授权或参数错误。".into());
     }
     match op {
+        #[cfg(windows)]
+        "workspace:open" => {
+            windows::show(app, "workspace")?;
+            return Ok(V::Null);
+        }
+        #[cfg(windows)]
+        "workspace:action" => return crate::workspace::action(w, a).await,
         "radar:get" => {
             let feed = string(&a[0])?.to_owned();
             return tauri::async_runtime::spawn_blocking(move || crate::radar::fetch(&feed))
@@ -885,6 +906,12 @@ mod tests {
             assert!(permitted(w, "provider:select"));
             assert!(permitted(w, "updates:check"));
         }
+        assert!(permitted("main", "workspace:open"));
+        assert!(!permitted("widget", "workspace:open"));
+        assert!(!permitted("main", "workspace:action"));
+        assert!(!permitted("workspace", "state:get"));
+        assert!(!permitted("workspace", "account:switch"));
+        assert!(!valid("workspace:open", &json!(["url"])));
         assert!(permitted("main", "radar:get"));
         assert!(!permitted("widget", "radar:get"));
         assert!(!valid("radar:get", &json!(["url"])));

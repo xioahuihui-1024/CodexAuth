@@ -523,7 +523,7 @@ body:has(#ledgerPage.active) {
 .ledger-table tbody tr:hover {
   background: #f4f7ff;
 }
-@media (min-width: 850px) {
+@media (min-width: 980px) {
   .shell:has(#ledgerPage.active) .topbar {
     position: relative;
     min-height: 44px;
