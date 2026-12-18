@@ -263,7 +263,11 @@ impl GravityAuto {
         accounts
             .iter()
             .filter(|a| {
-                Some(a.id.as_str()) != active_id && a.usage_error.as_deref() != Some("reauth")
+                Some(a.id.as_str()) != active_id
+                    && !matches!(
+                        a.usage_error.as_deref(),
+                        Some("reauth" | "verify" | "ineligible")
+                    )
             })
             .filter_map(|a| {
                 self.backup_due
@@ -505,7 +509,10 @@ pub fn select_candidate<'a>(
     for (index, account) in accounts.iter().enumerate() {
         if account.id == round.source
             || round.tried.contains(&account.id)
-            || account.usage_error.as_deref() == Some("reauth")
+            || matches!(
+                account.usage_error.as_deref(),
+                Some("reauth" | "verify" | "ineligible")
+            )
             || is_candidate_depleted(account, now_ms)
         {
             continue;

@@ -86,12 +86,24 @@ export function createGravityShared() {
           }
         }
 
-        switchBtn.hidden = Boolean(account.isActive);
-        if (!switchBtn.hasAttribute("aria-busy")) {
-          setText(switchBtn, t("切换"));
-          switchBtn.disabled = busyLogin;
+        if (account.usageError === "verify") {
+          switchBtn.hidden = false;
+          switchBtn.disabled = busyLogin || Boolean(snapshot?.usageBusy);
+          setText(switchBtn,t("去验证"));
+          switchBtn.onclick = () => withAction(switchBtn,t("查询中…"),async () => {
+            try {
+              const result = await api.gravityAuthUsage(id,true);
+              showToast(result?.verificationOpened ? t("请在浏览器验证对应 Google 账号，然后刷新额度") : t("Antigravity 额度已刷新"));
+            } finally { await refresh(); }
+          }).then(() => { if (snapshot) updateCards(snapshot.accounts); });
+        } else {
+          switchBtn.hidden = Boolean(account.isActive);
+          if (!switchBtn.hasAttribute("aria-busy")) {
+            setText(switchBtn, t("切换"));
+            switchBtn.disabled = busyLogin;
+          }
+          switchBtn.onclick = () => switchAccount(account, switchBtn);
         }
-        switchBtn.onclick = () => switchAccount(account, switchBtn);
 
         setText(more, t("更多"));
         more.setAttribute("aria-label", t("{0}：更多操作", account.displayName || account.email || "Antigravity"));

@@ -1,5 +1,9 @@
 (function (root) {
   const messages = {
+    "去验证":"Verify",
+    "需要 Google 验证":"Google verification required",
+    "暂不符合使用条件":"Not eligible",
+    "请在浏览器验证对应 Google 账号，然后刷新额度":"Verify this Google account in your browser, then refresh quota.",
     "批量重命名": "Batch rename",
     "导出此账号": "Export this account",
     "加密凭证": "Encrypted backup",

@@ -138,6 +138,7 @@ pub fn background(app: &AppHandle, op: &str, a: &V, home: &Path, root: &Path) ->
                 }
                 Some("accounts.google.com") => {
                     matches!(u.path(), "/o/oauth2/auth" | "/o/oauth2/v2/auth")
+                        || crate::antigravity::cli::verification_url(u.as_str())
                 }
                 _ => false,
             };
@@ -409,7 +410,10 @@ fn valid(op: &str, a: &V) -> bool {
         | "gravity:auth-login-open"
         | "gravity:restart"
         | "account:import-codexauth" => a[0].is_null() && a[1].is_null(),
-        "gravity:auth-usage" => (a[0].is_null() || a[0].is_string()) && a[1].is_null(),
+        "gravity:auth-usage" => {
+            (a[0].is_null() || a[0].is_string()) && a[1].is_null()
+                || a[0].is_string() && a[1] == true
+        }
         "gravity:auth-switch" => a[0].is_string() && (a[1].is_null() || a[1].is_boolean()),
         "gravity:auth-rename" => a[0].is_string() && a[1].is_string(),
         "gravity:auth-delete" => a[0].is_string() && a[1].is_null(),
@@ -513,7 +517,10 @@ async fn handle(w: &WebviewWindow, op: &str, a: V) -> Result<V> {
         }
         return Ok(V::Null);
     }
-    if !permitted(label, op) || !valid(op, &a) {
+    if !permitted(label, op)
+        || !valid(op, &a)
+        || (op == "gravity:auth-usage" && a[1] == true && label != "main")
+    {
         return Err("操作未授权或参数错误。".into());
     }
     match op {

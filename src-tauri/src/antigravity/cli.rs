@@ -54,6 +54,7 @@ const PROBE_DIR_PREFIX: &str = "usage-probe-";
 const MAX_TOKEN_FILE_BYTES: usize = 64 * 1024;
 
 pub struct IsolatedUsageResult {
+    pub verification: Option<String>,
     pub usage: Result<UsageSnapshot>,
     pub updated_raw: Option<Zeroizing<String>>,
 }
@@ -661,6 +662,15 @@ fn usage_cli_args(cli: &CliInfo) -> &'static [&'static str] {
 
 fn classify_usage_error(code: i32, out: &str, err: &str) -> crate::Fail {
     let combined = format!("{out}\n{err}").to_ascii_lowercase();
+    if combined.contains("verify your account") {
+        return crate::Fail::new(
+            "AGY_VERIFY",
+            "Google 要求验证此账号。请完成浏览器验证后再刷新额度。",
+        );
+    }
+    if combined.contains("not eligible for antigravity") {
+        return crate::Fail::new("AGY_INELIGIBLE", "此账号暂不符合 Antigravity 使用条件。");
+    }
     if [
         "too many requests",
         "rate limit exceeded",
@@ -779,10 +789,35 @@ pub fn fetch_usage_for_credential(
         .filter(|after| after != raw_credential)
         .map(Zeroizing::new);
 
+    let mut verification = None;
     let usage = output.and_then(|(code, out, err)| {
-        parse_usage_json(&out, ms()).ok_or_else(|| classify_usage_error(code, &out, &err))
+        parse_usage_json(&out, ms()).ok_or_else(|| {
+            let error = classify_usage_error(code, &out, &err);
+            if error.code == "AGY_VERIFY" {
+                verification = err
+                    .split_whitespace()
+                    .chain(out.split_whitespace())
+                    .find(|s| verification_url(s))
+                    .map(str::to_owned);
+            }
+            error
+        })
     });
-    Ok(IsolatedUsageResult { usage, updated_raw })
+    Ok(IsolatedUsageResult {
+        usage,
+        updated_raw,
+        verification,
+    })
+}
+pub(crate) fn verification_url(raw: &str) -> bool {
+    tauri::Url::parse(raw).is_ok_and(|u| {
+        u.scheme() == "https"
+            && u.host_str() == Some("accounts.google.com")
+            && u.username().is_empty()
+            && u.password().is_none()
+            && u.port().is_none()
+            && u.path().starts_with("/v3/signin/")
+    })
 }
 
 #[cfg(test)]
@@ -816,6 +851,29 @@ mod tests {
         assert_eq!(agy_login_answer("line1\nline2"), None);
     }
 
+    #[test]
+    fn verification_before_reauth() {
+        assert_eq!(
+            classify_usage_error(
+                1,
+                "",
+                "Not eligible for Antigravity. Verify your account to continue."
+            )
+            .code,
+            "AGY_VERIFY"
+        );
+        assert!(verification_url(
+            "https://accounts.google.com/v3/signin/test?x=z"
+        ));
+        for url in [
+            "https://accounts.google.com.evil.test/v3/signin/a",
+            "http://accounts.google.com/v3/signin/a",
+            "https://accounts.google.com/url",
+            "https://user@accounts.google.com/v3/signin/test",
+        ] {
+            assert!(!verification_url(url));
+        }
+    }
     #[test]
     fn parses_multiline_usage_after_warning() {
         let result=parse_usage_json("warning\r\n{\r\n\"data\":{\"groups\":[{\"buckets\":[{\"id\":\"x\",\"remainingFraction\":\"0.25\"}]}]}}\r\ndone",1).unwrap();
