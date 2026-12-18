@@ -1426,7 +1426,7 @@ html.mac-platform [data-windows-only] { display: none !important; }
   align-items: center;
   gap: 8px;
 }
-.gravity-login-form .name-input { flex: 1 1 auto; min-width: 0; }
+.gravity-login-helper .name-input, .gravity-login-form .name-input { flex: 1 1 auto; min-width: 0; }
 .gravity-login-helper {
   display: flex;
   align-items: center;

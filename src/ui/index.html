@@ -183,15 +183,15 @@
               <span id="gravityLoginStatus"></span>
               <button id="gravityLoginCancelBtn" class="ghost-btn" type="button" data-i18n="取消登录">取消登录</button>
             </div>
+            <div id="gravityLoginHelper" class="gravity-login-helper" hidden>
+              <input id="gravityLoginUrl" class="name-input" type="text" readonly autocomplete="off" spellcheck="false" dir="ltr" aria-label="Google 登录链接" data-i18n-aria-label="Google 登录链接" />
+              <button id="gravityLoginCopyUrlBtn" class="primary-btn" type="button" data-i18n="复制登录链接">复制登录链接</button>
+              <button id="gravityLoginOpenBtn" class="ghost-btn" type="button" data-i18n="默认浏览器打开">默认浏览器打开</button>
+            </div>
             <form id="gravityLoginForm" class="gravity-login-form" hidden>
               <input id="gravityLoginCodeInput" class="name-input" type="text" autocomplete="off" spellcheck="false" maxlength="16384" placeholder="粘贴 Google 登录后的授权码或回调链接" data-i18n-placeholder="粘贴 Google 登录后的授权码或回调链接" aria-label="粘贴 Google 登录后的授权码或回调链接" data-i18n-aria-label="粘贴 Google 登录后的授权码或回调链接" />
               <button id="gravityLoginSubmitBtn" class="primary-btn" type="submit" disabled data-i18n="确认提交">确认提交</button>
             </form>
-            <div id="gravityLoginHelper" class="gravity-login-helper" hidden>
-              <span data-i18n="浏览器未自动打开？">浏览器未自动打开？</span>
-              <button id="gravityLoginOpenBtn" class="text-link-btn" type="button" data-i18n="打开登录页">打开登录页</button>
-              <button id="gravityLoginCopyUrlBtn" class="text-link-btn" type="button" data-i18n="复制登录链接">复制登录链接</button>
-            </div>
           </section>
 
           <p class="action-hint" id="gravitySharedHint" role="status"></p>

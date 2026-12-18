@@ -466,7 +466,23 @@ pub fn probe_cli() -> CliInfo {
     }
 }
 
-/// Validates a Google OAuth sign-in URL printed by `agy acp --login`.
+/// Prefer the explicit paste-code flow. Older versions only have ACP terminal auth.
+pub(super) fn login_args(exe: &Path) -> &'static [&'static str] {
+    let supported = run_capture(exe, &["login", "--help"], Duration::from_secs(3), 16384)
+        .is_ok_and(|(code, out, err)| {
+            code == 0
+                && [out, err]
+                    .iter()
+                    .any(|s| s.split_whitespace().any(|w| w == "--no-browser"))
+        });
+    if supported {
+        &["login", "--no-browser"]
+    } else {
+        &["acp", "--login"]
+    }
+}
+
+/// Validates a Google OAuth sign-in URL printed by the official CLI.
 pub fn agy_login_link(line: &str) -> Option<String> {
     let link = line.trim();
     if link.is_empty() || link.len() > MAX_OAUTH_CHARS || link.chars().any(char::is_whitespace) {

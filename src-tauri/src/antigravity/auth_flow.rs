@@ -1,4 +1,4 @@
-//! Asynchronous `agy acp --login` paste-code sign-in manager and main-window restart helper.
+//! Asynchronous Antigravity CLI paste-code sign-in manager and main-window restart helper.
 #[cfg(windows)]
 use super::Space;
 use super::{
@@ -173,7 +173,7 @@ impl AuthFlow {
         let mut cmd = Command::new(&exe);
         cmd.current_dir(sandbox.path())
             .envs(cli::isolated_home_env(sandbox.path()));
-        cmd.args(["acp", "--login"])
+        cmd.args(cli::login_args(&exe))
             .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
             .env_remove("AGY_ADC_AUTH")
             .stdin(Stdio::piped())
