@@ -523,21 +523,6 @@ body:has(#ledgerPage.active) {
 .ledger-table tbody tr:hover {
   background: #f4f7ff;
 }
-@media (min-width: 980px) {
-  .shell:has(#ledgerPage.active) .topbar {
-    position: relative;
-    min-height: 44px;
-  }
-  .shell:has(#ledgerPage.active) .provider-tabs {
-    position: absolute;
-    justify-self: center;
-    width: 270px;
-  }
-  .shell:has(#ledgerPage.active) .top-actions {
-    width: 100%;
-    justify-content: space-between;
-  }
-}
 @media (max-width: 900px) {
   .ledger-grid {
     gap: 10px;

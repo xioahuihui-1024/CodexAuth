@@ -203,6 +203,7 @@ fn quiet_keychain() -> Result<Option<KeychainUserInteractionLock>> {
 // The engine owns the probe until its private HOME has been removed.
 // Joining on shutdown also lets us save any completed credential rotation.
 pub struct UsageJob {
+    verify: bool,
     cancel: Arc<AtomicBool>,
     worker: thread::JoinHandle<Result<cli::IsolatedUsageResult>>,
     account_id: Option<String>,
@@ -561,6 +562,7 @@ impl Core {
             result
         });
         self.gravity_usage_job = Some(UsageJob {
+            verify: false,
             cancel,
             worker,
             account_id: id,
@@ -596,7 +598,12 @@ impl Core {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
-        let _ = self.start_gravity_probe(cli_info, id, reply);
+        let verify = args[1] == true && id.is_some() && reply.is_some();
+        if self.start_gravity_probe(cli_info, id, reply).is_ok() && verify {
+            if let Some(job) = &mut self.gravity_usage_job {
+                job.verify = true;
+            }
+        }
     }
 
     // Convert the two Gemini windows to the same percent/seconds contract
@@ -1506,7 +1513,11 @@ impl Core {
             Err(error) => {
                 // Persist only a coarse failure state, never raw CLI output.
                 row.usage_error = Some(
-                    if error.code == "AGY_AUTH" {
+                    if error.code == "AGY_VERIFY" {
+                        "verify"
+                    } else if error.code == "AGY_INELIGIBLE" {
+                        "ineligible"
+                    } else if error.code == "AGY_AUTH" {
                         "reauth"
                     } else if error.code == "AGY_LIMIT" {
                         "limit"
@@ -1578,6 +1589,7 @@ impl Core {
                     job.active,
                     result,
                     job.reply,
+                    job.verify,
                 );
             }
         }
@@ -1590,6 +1602,7 @@ impl Core {
         active: bool,
         result: Result<cli::IsolatedUsageResult>,
         reply: Option<Answer>,
+        verify: bool,
     ) {
         let outcome = result.and_then(|res| {
             // Only a successful explicit refresh can bypass failure backoff.
@@ -1600,6 +1613,11 @@ impl Core {
                 }
             }
             self.record_gravity_usage(id.as_deref(), &fingerprint, active, &res)?;
+            if verify {
+                if let Some(url) = res.verification.filter(|u| cli::verification_url(u)) {
+                    return Ok(json!({"verificationUrl":url}));
+                }
+            }
             Ok(json!({"usage":res.usage?,"accountId":id}))
         });
         if outcome.is_err() {

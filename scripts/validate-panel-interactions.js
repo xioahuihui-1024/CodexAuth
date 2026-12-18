@@ -446,7 +446,14 @@ async function run() {
     if (!process.argv.includes("--mac-only") && !gravityOnly) {
     await page.goto("https://ui.test/index.html");
     await settle();
+    await page.setViewportSize({width:1040,height:720});
+    const header = () => evaluate("[...document.querySelectorAll('.provider-tabs,.page-tabs,#settingsBtn')].map(el=>{const r=el.getBoundingClientRect();return [r.left,r.right,r.y+r.height/2]})");
+    const [platform,tabs,settings] = await header();
+    assert.equal(platform[2],tabs[2]);
+    assert.equal(platform[2],settings[2]);
+    assert.ok(tabs[1] < platform[0]);
     await click("#ledgerTab");
+    assert.deepEqual(await header(),[platform,tabs,settings]);
     await page.locator(".ledger-kpis").waitFor({timeout:4000});
     assert.equal(await page.inputValue("#ledgerAccount"),"*");
     assert.equal(await page.locator(".ledger-kpis > *").count(),7);
@@ -1105,6 +1112,17 @@ async function run() {
       [x,i < 7 ? y : y-Number(filterHeight),w,h]));
     assert.deepEqual(await page.locator("#gravitySharedList .account-card:first-child .account-quota-preview strong").allTextContents(), ["剩余 90%", "剩余 97%"]);
     await capture("capyswitch-antigravity");
+    await evaluate("window.openedVerify=0; codexAuth.openGravityVerification=async()=>window.openedVerify++; window.previousCopy=navigator.clipboard.writeText; navigator.clipboard.writeText=async s=>window.copiedVerify=s; window.previousUsage=codexAuth.gravityAuthUsage; codexAuth.gravityAuthUsage=async (...args)=>{window.verifyArgs=args;return {verificationUrl:'https://accounts.google.com/v3/signin/test'}}; panelFixture.gravityAuth.accounts[1].usageError='verify'; panelFixture.notify({scope:'gravity'})");
+    await page.getByRole("button",{name:"去验证",exact:true}).click({timeout:4000});
+    assert.deepEqual(await evaluate("window.verifyArgs"),await evaluate("[panelFixture.gravityAuth.accounts[1].id,true]"));
+    await page.getByRole("button",{name:"复制验证链接"}).click({timeout:3000});
+    assert.equal(await evaluate("window.copiedVerify"),"https://accounts.google.com/v3/signin/test");
+    assert.equal(await evaluate("window.openedVerify"),0);
+    await page.getByRole("button",{name:"去验证",exact:true}).click({timeout:4000});
+    await page.getByRole("button",{name:"默认浏览器打开"}).click({timeout:3000});
+    assert.equal(await evaluate("window.openedVerify"),1);
+    await evaluate("navigator.clipboard.writeText=window.previousCopy;codexAuth.gravityAuthUsage=window.previousUsage; delete panelFixture.gravityAuth.accounts[1].usageError; panelFixture.notify({scope:'gravity'})");
+    await settle();
     for (const scope of ["gravity", "codex", "all"]) {
       await click("#gravityTransferBtn");
       assert.equal(await page.isVisible("#exportCredentialsBtn"), true);

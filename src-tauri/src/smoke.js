@@ -60,10 +60,16 @@
         await api.startWidgetResize("nw");
         await api.setWidgetTopmost(true);
         if (!(await api.getWidgetTopmost()).pinned || (await api.startWidgetResize("nw")).ok ||
-            (await api.updateWidgetResize()).ok || (await api.collapseWidgetDock()).ok)
+            (await api.updateWidgetResize(0,0)).ok || (await api.collapseWidgetDock()).ok)
           throw Error("Pinned widget accepted movement");
         await api.setWidgetTopmost(false);
-        if (!(await api.startWidgetResize("nw")).ok) throw Error("Unpin did not restore resizing");
+        const before = innerWidth;
+        if (!(await api.startWidgetResize("e")).ok) throw Error("Unpin did not restore resizing");
+        const delta = before < 450 ? 48 : -48;
+        await api.updateWidgetResize(Math.round(delta * devicePixelRatio),0);
+        for (let i=0; i<20 && innerWidth===before; i++) await sleep();
+        if (Math.abs(innerWidth-before-delta)>2) throw Error("Widget resize did not change width");
+        await api.updateWidgetResize(0,0);
         await api.endWidgetResize();
       }
       await report(true);

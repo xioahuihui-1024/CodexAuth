@@ -20,6 +20,8 @@ export function unsavedLoginKey(auth) {
 export function gravityUsageStatus(account) {
   if (!account?.usageError) return "";
   const cached = Boolean(account.usage?.checkedAt);
+  if (account.usageError === "verify") return t("需要 Google 验证");
+  if (account.usageError === "ineligible") return t("暂不符合使用条件");
   if (account.usageError === "limit") return t("查询受限") + (cached ? " · " + t("缓存") : "");
   if (account.usageError === "network") return t("网络异常") + (cached ? " · " + t("缓存") : "");
   if (account.usageError === "reauth") return cached ? t("需重新登录 · 缓存") : t("需重新登录");

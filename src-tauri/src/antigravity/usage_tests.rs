@@ -252,6 +252,7 @@ fn stale_or_mismatched_quota_cannot_replace_an_account() {
     let mut f = Fixture::new();
     let prior = fs::read(f.root.join("vault.json")).unwrap();
     let result = cli::IsolatedUsageResult {
+        verification: None,
         usage: Ok(vault::UsageSnapshot {
             checked_at: ms(),
             buckets: vec![],

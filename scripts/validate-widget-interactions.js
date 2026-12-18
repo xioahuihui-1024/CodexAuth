@@ -39,6 +39,9 @@ function installFixture() {
       return { ok: true, pinned };
     },
     resizeWidget: async () => ({}),
+    startWidgetResize: async edge => { fixture.resize = [edge]; },
+    updateWidgetResize: async (dx,dy) => { fixture.resize[1]=dx; fixture.resize[2]=dy; },
+    endWidgetResize: async () => { fixture.resize[3]=true; },
     widgetPointerEnter: async () => ({}),
     widgetPointerLeave: async () => ({}),
     onStateChanged: (listener) => { fixture.notify = listener; },
@@ -69,6 +72,12 @@ async function run() {
     await page.click("#refreshBtn");
     await page.waitForFunction(() => widgetFixture.onlineReads === 1);
 
+    const corner = await page.locator(".resize-se").boundingBox();
+    await page.mouse.move(corner.x+corner.width-2, corner.y+corner.height-2);
+    await page.mouse.down();
+    await page.mouse.move(corner.x+corner.width-15,corner.y+corner.height-20);
+    await page.mouse.up();
+    assert.deepEqual(await evaluate("widgetFixture.resize"), ["se",-13,-18,true]);
     const logoPoint = await evaluate(`(() => {
       widgetFixture.logoDrags = 0;
       const logo = document.querySelector('.mark');

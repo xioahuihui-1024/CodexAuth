@@ -1,18 +1,15 @@
-## CapySwitch 0.3.20 · Windows + Android
+## CapySwitch 0.3.21 · Windows + Android
 
-### Windows 多账号管理
+### Windows
 
-- 在 Codex 或 Antigravity 的单个账号菜单中选择「导出此账号」，使用迁移密码保存加密文件。
-- 在列表顶部「更多」中批量重命名。左侧核对原名称和邮箱，右侧编辑新名称，默认从 000 编号。浏览器环境同步显示唯一匹配的账号备注。
-- 账号行显示重置卡余量，横线表示未知。符合条件且周额度用尽时可点击使用，确认后再次核验，优先使用即将到期的卡。
-- 改进 Antigravity 多账号额度刷新、错误提示与重试，统一顶部按钮高度。
-- 浏览器环境恢复右键菜单、快捷键和原生下载，允许 HTTPS 网页及图片预览弹窗。
-- 保留批量导入、禁用账号和签名校验后的静默更新。
+- 账号、总览、用量和雷达页共用顶部布局。窗口宽度达到 980 像素时，导航、平台和工具按钮并排显示。
+- Antigravity 区分 Google 验证、账号资格和网络异常。点击「去验证」后可复制官方链接到自己的浏览器，也可选择默认浏览器。验证后请刷新额度，链接请勿分享。
+- 浮窗缩放使用拖动事件坐标，避免 Windows 限制读取全局鼠标位置时缩放失败。置顶时继续锁定大小。
 
 ### 下载
 
-- Windows 下载 CapySwitch-Setup-0.3.20.exe。
-- Android 同步版本号，下载 CapySwitch-Android-0.3.20.apk。支持 Android 8 及以上。
+- Windows 下载 CapySwitch-Setup-0.3.21.exe。
+- Android 同步版本号，下载 CapySwitch-Android-0.3.21.apk。支持 Android 8 及以上。
 
 [手机接力部署](https://github.com/xioahuihui-1024/CodexAuth/blob/main/mobile/README.md) · [Android 使用说明](https://github.com/xioahuihui-1024/CodexAuth/blob/main/android/README.md)
 

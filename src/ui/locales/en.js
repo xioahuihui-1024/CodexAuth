@@ -1,5 +1,16 @@
 (function (root) {
   const messages = {
+    "仅在自己的浏览器中使用此链接。验证后请刷新额度。":"Use this link only in your own browser. Refresh quota after verification.",
+    "验证链接":"Verification link",
+    "默认浏览器打开":"Open in browser",
+    "复制验证链接":"Copy link",
+    "链接已复制，验证后请刷新额度":"Link copied. Refresh quota after verification.",
+    "已选中链接，请手动复制。":"Link selected. Copy it manually.",
+    "无法打开浏览器，请复制链接。":"Browser unavailable. Copy the link instead.",
+    "去验证":"Verify",
+    "需要 Google 验证":"Google verification required",
+    "暂不符合使用条件":"Not eligible",
+    "请在浏览器验证对应 Google 账号，然后刷新额度":"Verify this Google account in your browser, then refresh quota.",
     "批量重命名": "Batch rename",
     "导出此账号": "Export this account",
     "加密凭证": "Encrypted backup",

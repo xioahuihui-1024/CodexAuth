@@ -18,6 +18,7 @@
   "gravityAuthSwitch": "gravity:auth-switch",
   "gravityAuthRename": "gravity:auth-rename",
   "gravityAuthDelete": "gravity:auth-delete",
+  "openGravityVerification": "gravity:open-verification",
   "gravityAuthUsage": "gravity:auth-usage",
   "gravityRestart": "gravity:restart",
   "gravityOpen": "gravity:open",

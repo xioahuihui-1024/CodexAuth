@@ -1763,3 +1763,15 @@ html:lang(en) #mobileOpen span[lang="zh"],html:not(:lang(en)) #mobileOpen span[l
 .name-list span { flex:1; }
 .name-list small { color:var(--muted); }
 .name-editor [role=alert] { color:#c33; }
+
+@media (min-width:980px) {
+  .shell .topbar { position:relative; min-height:44px; align-items:center; }
+  .shell .provider-tabs { position:absolute; justify-self:center; width:270px; z-index:1; }
+  .shell .top-actions { width:100%; flex-wrap:nowrap; }
+  .shell .top-actions .page-tabs { flex:0 0 auto; }
+  .shell .top-actions .ghost-btn { height:var(--button-height); }
+}
+@media (min-width:980px) and (max-width:1039px) {
+  .shell .top-actions .page-tab { min-width:62px; padding-inline:6px; }
+  .shell .top-actions .ghost-btn { padding-inline:8px; min-width:0; }
+}

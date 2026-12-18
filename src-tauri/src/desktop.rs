@@ -17,12 +17,7 @@ use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Web
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
-type Resize = (
-    String,
-    PhysicalPosition<f64>,
-    PhysicalPosition<i32>,
-    PhysicalSize<u32>,
-);
+type Resize = (String, PhysicalPosition<i32>, PhysicalSize<u32>);
 #[derive(Default)]
 pub struct Shell {
     pub settings: Mutex<V>,
@@ -300,6 +295,7 @@ fn permitted(label: &str, op: &str) -> bool {
         | "gravity:auth-switch"
         | "gravity:auth-usage"
         | "gravity:restart" => true,
+        "gravity:open-verification" => label == "main",
         "gravity:auth-retry"
         | "gravity:auth-save-current"
         | "gravity:auth-login-start"
@@ -383,6 +379,15 @@ fn valid(op: &str, a: &V) -> bool {
         "workspace:open" => a.as_array().is_some_and(Vec::is_empty),
         #[cfg(windows)]
         "workspace:action" => crate::workspace::valid(a),
+        "window:resize-widget-start" => {
+            matches!(
+                a[0].as_str(),
+                Some("n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw")
+            ) && a[1].is_null()
+        }
+        "window:resize-widget-update" => [&a[0], &a[1]]
+            .iter()
+            .all(|v| v.as_i64().is_some_and(|d| (-131072..=131072).contains(&d))),
         "mobile:control" => {
             matches!(
                 a[0].as_str(),
@@ -409,7 +414,15 @@ fn valid(op: &str, a: &V) -> bool {
         | "gravity:auth-login-open"
         | "gravity:restart"
         | "account:import-codexauth" => a[0].is_null() && a[1].is_null(),
-        "gravity:auth-usage" => (a[0].is_null() || a[0].is_string()) && a[1].is_null(),
+        "gravity:open-verification" => {
+            a[0].as_str()
+                .is_some_and(crate::antigravity::cli::verification_url)
+                && a[1].is_null()
+        }
+        "gravity:auth-usage" => {
+            (a[0].is_null() || a[0].is_string()) && a[1].is_null()
+                || a[0].is_string() && a[1] == true
+        }
         "gravity:auth-switch" => a[0].is_string() && (a[1].is_null() || a[1].is_boolean()),
         "gravity:auth-rename" => a[0].is_string() && a[1].is_string(),
         "gravity:auth-delete" => a[0].is_string() && a[1].is_null(),
@@ -513,7 +526,10 @@ async fn handle(w: &WebviewWindow, op: &str, a: V) -> Result<V> {
         }
         return Ok(V::Null);
     }
-    if !permitted(label, op) || !valid(op, &a) {
+    if !permitted(label, op)
+        || !valid(op, &a)
+        || (op == "gravity:auth-usage" && a[1] == true && label != "main")
+    {
         return Err("操作未授权或参数错误。".into());
     }
     match op {
@@ -534,6 +550,12 @@ async fn handle(w: &WebviewWindow, op: &str, a: V) -> Result<V> {
             return tauri::async_runtime::spawn_blocking(move || crate::radar::fetch(&feed))
                 .await
                 .map_err(|_| "雷达暂不可用")?;
+        }
+        "gravity:open-verification" => {
+            app.opener()
+                .open_url(string(&a[0])?, None::<&str>)
+                .map_err(|_| "无法打开浏览器，请复制链接。")?;
+            return Ok(json!(true));
         }
         "app:version" => return Ok(json!(env!("CARGO_PKG_VERSION"))),
         "app:open-link" | "path:open" => {
@@ -907,6 +929,13 @@ mod tests {
 
     #[test]
     fn window_contract() {
+        assert!(valid("window:resize-widget-update", &json!([-48, 80])));
+        assert!(!valid("window:resize-widget-update", &json!([0])));
+        assert!(!valid(
+            "window:resize-widget-update",
+            &json!([0, 2147483647])
+        ));
+        assert!(!valid("window:resize-widget-start", &json!(["bad"])));
         let channels: V = serde_json::from_str(include_str!("channels.json")).unwrap();
         for op in channels.as_object().unwrap().values().filter_map(V::as_str) {
             assert!(
