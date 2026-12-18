@@ -31,7 +31,11 @@ if ($Publish) {
     if ($newCode -le $oldCode) { throw 'Increase Android versionCode' }
 }
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
-npm.cmd run test:tauri
+$savedLocal = $env:LOCALAPPDATA
+try {
+    $env:LOCALAPPDATA = (New-Item -ItemType Directory -Force -Path 'src-tauri/target/tmp').FullName
+    npm.cmd run test:tauri
+} finally { $env:LOCALAPPDATA = $savedLocal }
 npm.cmd run test:ui
 node scripts/test-mobile.mjs
 $env:CARGO_ENCODED_RUSTFLAGS = @("--remap-path-prefix=$env:USERPROFILE=/build","--remap-path-prefix=$($env:USERPROFILE.Replace('\','/'))=/build") -join [char]31
