@@ -225,6 +225,19 @@ fn store_compatibility() {
     e.0.send(Event::Stop).unwrap();
 }
 #[test]
+fn portable_optional_password() {
+    let payload = json!({"displayName":"demo","auth":"synthetic"});
+    for pass in ["", "7"] {
+        let file = crypto::portable(true, &payload, pass).unwrap();
+        let bom = json!(format!("\u{feff}{}", file.as_str().unwrap()));
+        assert_eq!(crypto::portable(false, &bom, pass).unwrap(), payload);
+        if !pass.is_empty() {
+            assert!(crypto::portable(false, &file, "").is_err());
+        }
+    }
+    assert!(crypto::validate_password(&"x".repeat(1025)).is_err());
+}
+#[test]
 fn portable_interop() {
     // Exported by 0.1.119 with fictional credentials and a test-only key.
     let data: Value = serde_json::from_str(include_str!("../fixtures/legacy-v1.json")).unwrap();

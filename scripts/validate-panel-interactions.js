@@ -617,7 +617,11 @@ async function run() {
     assert.ok(await evaluate('panelFixture.calls.some(c=>c[0]==="open-workspace" && c[1]===JSON.parse(localStorage.getItem("capy.browser.v1"))[0].id)'));
     await click('[data-account-id="backup"] .account-more');
     await click("#exportOne");
-    await evaluate("document.querySelector('#transferPassword').value = document.querySelector('#transferConfirm').value = 'test-only-demo'");
+    assert.equal(await page.isVisible("#transferWarning"),true);
+    assert.equal(await page.isVisible("#transferConfirm"),false);
+    await page.fill("#transferPassword","7");
+    assert.equal(await page.isVisible("#transferWarning"),false);
+    await page.fill("#transferConfirm","7");
     await click("#transferSubmit");
     assert.deepEqual(await evaluate("panelFixture.calls.filter(c => c[0] === 'portable-export').at(-1)"), ["portable-export","codex-one:backup"]);
     await click('#accountsPage [popovertarget="transferMenu"]');
@@ -731,6 +735,11 @@ async function run() {
     assert.equal(await evaluate("document.querySelector('#accountLoginPanel').hidden"), true, "success explanations do not remain on the page");
     await click('[popovertarget="transferMenu"]'); await click('#importCredentialsBtn');
     assert.equal(await evaluate("panelFixture.calls.some(call => call[0] === 'import-file')"), true);
+    await evaluate("codexAuth.selectPortable=async()=>({selectionId:'demo',count:1,names:['demo.codingauth']});codexAuth.importPortable=async(p,id)=>{window.transferTest=[p,id];return {importedCount:1,codexCount:1}};codexAuth.cancelPortable=async()=>{}");
+    await click('[popovertarget="transferMenu"]');
+    await click('#importCredentialsBtn');
+    await click('#transferSubmit');
+    assert.deepEqual(await evaluate("window.transferTest"),["","demo"]);
     assert.equal(await evaluate("document.querySelector('#legacyCodexBanner').hidden"), true, "legacy CodexAuth banner stays hidden when no legacy store is present");
     await evaluate("panelFixture.snapshot.legacyCodexAuth = { available: true, count: 3, newCount: 2, hasCurrent: true }; panelFixture.notify({ scope: 'accounts' })");
     await settle();
@@ -1129,7 +1138,10 @@ async function run() {
       await click("#exportCredentialsBtn");
       if (scope === "all") await capture("capyswitch-export-options");
       await click('#exportScopeDialog [value="' + scope + '"]');
-      await evaluate("document.querySelector('#transferPassword').value = document.querySelector('#transferConfirm').value = 'test-only-demo'");
+      if (scope !== "codex") {
+        await page.fill("#transferPassword","test-only-demo");
+        await page.fill("#transferConfirm","test-only-demo");
+      }
       await click("#transferSubmit");
       assert.deepEqual(await evaluate("panelFixture.calls.filter(c => c[0] === 'portable-export').at(-1)"), ["portable-export", scope]);
       assert.equal(await evaluate("document.querySelector('#transferPassword').value"), "");

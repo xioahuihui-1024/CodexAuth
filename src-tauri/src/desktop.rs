@@ -81,6 +81,15 @@ pub fn background(app: &AppHandle, op: &str, a: &V, home: &Path, root: &Path) ->
             let kind = string(&a[0])?;
             let dialog = if kind == "directory" {
                 dialog
+            } else if kind == "files" {
+                let dialog = if let Some(main) = app.get_webview_window("main") {
+                    dialog.set_parent(&main)
+                } else {
+                    dialog
+                };
+                dialog
+                    .add_filter("CapySwitch / Codex", &["codingauth", "codexauth", "json"])
+                    .add_filter("All files", &["*"])
             } else {
                 dialog.add_filter("CapySwitch", &["codingauth", "codexauth"])
             };

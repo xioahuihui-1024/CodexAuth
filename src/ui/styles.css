@@ -821,6 +821,7 @@ code {
   backdrop-filter: blur(4px);
 }
 
+#transferWarning { color:#a3450a; background:#fff3dc; padding:8px 10px; border-radius:8px; }
 .confirm-dialog form {
   padding: 22px;
 }

@@ -432,7 +432,7 @@ Currently Windows only. Keep CodexAuth running and the Codex task window availab
 
 ## 0.1.20: Select files before entering the import password
 
-The credential importer now opens a multi-select file picker first (up to 100 files), then asks once for their shared migration password. Retry an incorrect password without selecting the files again. Import files with different passwords separately. The whole batch is validated before writing; existing accounts use one update confirmation, and the current login is preserved.
+The credential importer now opens a multi-select file picker first (up to 100 files), accepts .codingauth, .codexauth and Codex ChatGPT auth.json files, then asks for a password only if one was set. Retry an incorrect password without selecting the files again. Import files with different passwords separately. The whole batch is validated before writing; existing accounts use one update confirmation, and the current login is preserved.
 
 ## 0.1.19: Refresh credential icons after installation
 
@@ -444,7 +444,7 @@ The Windows installer now installs a standalone ICO for `.codexauth` credentials
 
 ## 0.1.17: Export the current account or all accounts
 
-Click **Export account credentials** and choose the current account or all accounts. Export all creates a new folder containing one encrypted `.codexauth` file per saved account, including the current login without duplicates. All files use the chosen migration password, and the current account uses its latest credentials. Each file works with the existing importer.
+Click **Export account credentials** and choose the current account or all accounts. Export all creates a new folder containing one `.codingauth` file per saved account, including the current login without duplicates. All files use the chosen migration password, and the current account uses its latest credentials. Each file works with the existing importer.
 
 ## 0.1.16: Reset-credit cache and snapshot fixes
 
@@ -464,9 +464,9 @@ After installation, `.codexauth` encrypted credential files use the CodexAuth ap
 
 ## 0.1.13: portable account credentials
 
-Use **Export current account** on computer A with a migration password of at least 10 characters. Install this version or newer on computer B, import the encrypted `.codexauth` file with the same password, then select **Switch** for the imported account. Importing does not automatically change the active login or restart Codex.
+Use **Export current account** on computer A with an optional migration password. Use a strong password. Anyone with an unprotected file can import it. Install this version or newer on computer B, import the `.codingauth` file with the same password or leave it blank if none was set, then select **Switch** for the imported account. Importing does not automatically change the active login or restart Codex.
 
-The file encrypts account labels and credentials using scrypt and AES-256-GCM. Imported credentials are protected again by the destination's DPAPI or macOS Keychain. Updating an existing inactive account requires confirmation and creates a local encrypted backup; an already active account keeps its local credentials. Passwords are not saved or recoverable.
+With a password, the file encrypts account labels and credentials using scrypt and AES-256-GCM. Imported credentials are protected again by the destination's DPAPI or macOS Keychain. Updating an existing inactive account requires confirmation and creates a local encrypted backup; an already active account keeps its local credentials. Passwords are not saved or recoverable.
 
 Valid credentials may avoid signing in again, but cannot bypass verification. Expiration, revocation or refresh-token rotation can require a new export or official sign-in. Validate with `npm run portable:validate`.
 
