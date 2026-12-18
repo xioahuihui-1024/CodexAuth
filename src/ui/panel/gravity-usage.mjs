@@ -262,6 +262,7 @@ export function createGravityUsage(refresh) {
             reason: (error instanceof Error ? error.message : String(error)) || t("在线查询失败，请稍后重试。"),
           });
         }
+        await refresh();
         throw error;
       }
     });

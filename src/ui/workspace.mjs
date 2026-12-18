@@ -68,6 +68,10 @@ async function refreshSummaries(){
     renderList();
   } catch { /* A standalone browser profile needs no saved Codex login. */ }
 }
+function savedName(p){
+  const label=summaries.get(p.name.toLowerCase())?.displayName;
+  return label && label !== p.name ? label : "";
+}
 function describeProfile(p){
   const a=summaries.get(p.name.toLowerCase());
   if(!a)return "";
@@ -97,7 +101,7 @@ function renderList() {
   const list=by("list"), scroll=list.scrollTop;
   list.replaceChildren();
   const query=by("find").value.toLowerCase().trim();
-  const rows=profiles.filter(p=>!!p.archived===archived && [p.name,p.fullName,describeProfile(p)].join(" ").toLowerCase().includes(query));
+  const rows=profiles.filter(p=>!!p.archived===archived && [p.name,savedName(p),p.fullName,describeProfile(p)].join(" ").toLowerCase().includes(query));
   const directory=profiles.filter(p=>!p.archived).length>=5 && !archived;
   const aliases=new Map();
   for(const p of rows){
@@ -139,7 +143,7 @@ function renderList() {
     }
     desc.className="desc";
     const name=document.createElement("b"), state=document.createElement("small");
-    name.textContent=directory && local && aliases.get(local.toLowerCase())===1 ? local : p.name;
+    name.textContent=savedName(p) || (directory && local && aliases.get(local.toLowerCase())===1 ? local : p.name);
     name.title=p.name;
     state.textContent=archived?l("点击恢复","Restore"):current?l("正在查看","Viewing"):active.live.includes(p.id)?l("后台打开","In background"):p.id===recent?l("最近使用","Recent"):l("未打开","Closed");
     const summary=describeProfile(p);
@@ -158,7 +162,7 @@ function renderList() {
       const info=document.createElement("span");
       const title=document.createElement("b"), detail=document.createElement("small");
       const at=p.name.lastIndexOf("@");
-      title.textContent=at>0?p.name.slice(0,at):p.name;
+      title.textContent=savedName(p) || (at>0?p.name.slice(0,at):p.name);
       detail.textContent=summary || (at>0?p.name.slice(at):state.textContent);
       info.append(title,detail);
       tile.append(icon.cloneNode(true),info);

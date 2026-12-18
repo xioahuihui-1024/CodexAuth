@@ -279,7 +279,7 @@ impl Core {
             }
             quota::usage(&body(&res)?, &workspace, ms())?
         };
-        if query == Query::Manual && !active && q["resetCredits"].is_null() {
+        if query == Query::Manual && q["resetCredits"].is_null() {
             if let Ok(r) = http(&json!([RESET, "GET", headers(&auth)])) {
                 if r["status"] == 200 {
                     let data = body(&r).unwrap_or_default();

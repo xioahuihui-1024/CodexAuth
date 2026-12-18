@@ -52,7 +52,8 @@ function createCard(id) {
   const identity = node("span");
   const switched = node("span");
   const expiry = node("span", "account-expiry");
-  meta.append(identity, expiry, switched);
+  const card = actionButton("reset-credit", "credit-chip");
+  meta.append(identity, card, expiry, switched);
   main.append(line, meta);
   const preview = createGauge(id, element, line);
   const actions = node("div", "account-actions");
@@ -97,6 +98,14 @@ function createCard(id) {
     expiry.title = subscription.title;
     expiry.classList.toggle("past", Date.parse(account.subscription?.activeUntil) <= Date.now());
     const quota = account.quotaSnapshot;
+    const count = quota?.resetCredits?.availableCount;
+    const usable = count > 0 && quota?.weekly?.usedPercent === 100 && !account.disabled && !account.needsReauth &&
+      ["plus","business","team"].includes(String(quota.planType || account.planType).toLowerCase()) && quota.weekly.resetsAt > Date.now()/1000;
+    setText(card, t("重置卡") + " " + (Number.isInteger(count) ? count : "—"));
+    card.classList.toggle("ready", Boolean(usable));
+    card.disabled = !usable && (Number.isInteger(count) || account.disabled || account.needsReauth);
+    card.dataset.accountAction = usable ? "reset-credit" : "refresh";
+    card.title = (Number.isInteger(count) ? q.resetCreditsLabel(quota.resetCredits) + " · " : "") + (usable ? t("使用重置卡") : count === 0 ? t("暂无可用重置卡") : count > 0 ? t("周额度用尽后可用") : t("未获取，点击刷新"));
     setText(switched, account.needsReauth ? t("需要重新登录")
       : account.onlineQuotaStatus?.error ? quota ? t("更新失败 · 显示缓存") : t("更新失败")
         : q.quotaFreshnessLabel(quota, { compact: true, inline: true }));

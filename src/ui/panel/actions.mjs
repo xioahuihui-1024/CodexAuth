@@ -150,6 +150,17 @@ export function wireAccountActions({ render, refresh }) {
     const account = state.snapshot?.accounts.find(item => item.id === id);
     if (!account) return;
     switch (button.dataset.accountAction) {
+      case "reset-credit": {
+        const accountLabel = [account.displayName,account.email].filter(Boolean).join(" · ");
+        const expected = Math.floor(account.quotaSnapshot.weekly.resetsAt);
+        confirmAccount("使用重置卡", t("为 {0} 消耗 1 张重置卡？此操作无法撤销。", accountLabel), "确认使用").then(ok => {
+          if (ok) withAction(button,t("查询中…"),async () => {
+            try { await api.useResetCard(id,expected); showToast(t("额度已恢复")); }
+            finally { await refresh(true); }
+          });
+        });
+        break;
+      }
       case "details":
         toggleAccountDetails(id);
         break;

@@ -77,15 +77,34 @@ fn choose(data: &V) -> Option<V> {
 }
 impl Core {
     pub fn card(&mut self, id: &str, q: &V) -> Result<V> {
+        self.lookup_card(id, q, false)
+    }
+    pub fn manual_reset(&mut self, id: &str, expected: i64) -> Result<()> {
+        use crate::online::Query;
+        let q = self.online(id, Query::Manual)?;
+        if q["weekly"]["resetsAt"].as_f64().map(|v| v as i64) != Some(expected) {
+            return Err("周额度已变化，请重新确认。".into());
+        }
+        let credit = self.lookup_card(id, &q, true)?;
+        self.consume_card(id, &q, &credit, None)?;
+        let updated = self
+            .online(id, Query::Manual)
+            .map_err(|_| "已提交，请稍后刷新核实，请勿重复使用。")?;
+        if crate::quota::available(&updated) != Some(true) {
+            return Err("已提交，额度尚未恢复，请稍后刷新。".into());
+        }
+        Ok(())
+    }
+    fn lookup_card(&mut self, id: &str, q: &V, manual: bool) -> Result<V> {
         let row = &self.store.rows()[self.store.pos(id)?];
         if !cfg!(windows)
-            || self.store.setting("autoResetOnWeeklyLimit") != true
+            || (!manual && self.store.setting("autoResetOnWeeklyLimit") != true)
             || !eligible(row, q)
         {
             return Err("不符合重置条件。".into());
         }
         let (a, active) = self.context(id)?;
-        if active || q["authFingerprint"] != hash(&a.raw) {
+        if (!manual && active) || q["authFingerprint"] != hash(&a.raw) {
             return Err("账号已改变。".into());
         }
         let res = http(&json!([RESET, "GET", headers(&a)]))?;
@@ -102,20 +121,33 @@ impl Core {
         Ok(credit)
     }
     pub fn redeem(&mut self, id: &str, q: &V, credit: &V, source: &str, batch: &V) -> Result<()> {
-        if self.card(id, q)? != *credit {
+        self.consume_card(id, q, credit, Some((source, batch)))
+    }
+    fn consume_card(
+        &mut self,
+        id: &str,
+        q: &V,
+        credit: &V,
+        auto: Option<(&str, &V)>,
+    ) -> Result<()> {
+        if self.lookup_card(id, q, auto.is_none())? != *credit {
             return Err("重置卡已变化。".into());
         }
-        self.validate_batch(batch, true)?;
+        if let Some((_, batch)) = auto {
+            self.validate_batch(batch, true)?;
+        }
         let (a, active) = self.context(id)?;
         let i = self.store.pos(id)?;
-        if active
+        if (active && auto.is_some())
             || q["authFingerprint"] != hash(&a.raw)
             || credit["expires"].as_i64().unwrap_or(0) <= ms()
             || !eligible(&self.store.rows()[i], q)
         {
             return Err("重置条件已变化。".into());
         }
-        self.assert_active(source)?;
+        if let Some((source, _)) = auto {
+            self.assert_active(source)?;
+        }
         let request = uuid();
         // Persist before dispatch. A timeout or crash must never consume a second credit.
         self.store.edit(|idx|{
@@ -123,7 +155,7 @@ impl Core {
     })?;
         let mut h = headers(&a);
         h["Content-Type"] = json!("application/json");
-        if let Err(err) = self.assert_active(source) {
+        if let Err(err) = auto.map_or(Ok(()), |(source, _)| self.assert_active(source)) {
             // No request left this process. Once sent, a timeout or non-2xx
             // is ambiguous and must never trigger an automatic second spend.
             self.store.edit(|idx| {

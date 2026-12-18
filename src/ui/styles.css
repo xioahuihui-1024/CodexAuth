@@ -1546,8 +1546,11 @@ html:lang(en) #mobileOpen span[lang="zh"],html:not(:lang(en)) #mobileOpen span[l
 #accountList.dense-list { gap:5px; }
 #accountList.dense-list .account-card { padding:8px 12px; border-radius:10px; }
 #accountList.dense-list .account-meta { min-height:0; display:flex; gap:10px; }
-#accountList:not(.dense-list) .account-meta { grid-template-columns:auto minmax(0,1fr); column-gap:8px }
-#accountList:not(.dense-list) .account-meta span:first-child { grid-column:1/-1 }
+#accountList:not(.dense-list) .account-meta { grid-template-columns:minmax(0,1fr) minmax(64px,auto); column-gap:8px }
+#accountList:not(.dense-list) .account-meta span:first-child { grid-column:1; grid-row:1; }
+#accountList:not(.dense-list) .account-meta .credit-chip { grid-column:2; grid-row:1; justify-self:end; }
+#accountList:not(.dense-list) .account-meta .account-expiry { grid-column:1; grid-row:2; }
+#accountList:not(.dense-list) .account-meta span:last-child { grid-column:2; grid-row:2; }
 #accountList .account-meta span:first-child { min-width:0; flex:0 1 auto }
 #accountList .account-meta .account-expiry { flex:none; color:#25675f; font-variant-numeric:tabular-nums }
 #accountList .account-meta .account-expiry.past { color:#a0550d }
@@ -1743,3 +1746,20 @@ html:lang(en) #mobileOpen span[lang="zh"],html:not(:lang(en)) #mobileOpen span[l
 #accountList .account-card[data-availability=disabled] { background:#eff1f5; box-shadow:inset 3px 0 #818997 }
 #accountList .plan-badge[data-status=blocked] { color:white; background:#b82538; font-weight:650 }
 #accountList .account-card[data-availability=blocked] .account-action.primary { color:#635c61; background:transparent; border-color:#dad5d8 }
+
+.top-actions .ghost-btn { box-sizing:border-box; height:calc(var(--button-height) - 6px); min-height:0; padding-block:0; }
+.top-actions .page-tab { height:calc(var(--button-height) - 6px); min-height:0; padding-block:0; }
+#accountList .credit-chip { flex:none; font:inherit; font-size:11px; height:16px; line-height:14px; padding:0 5px; border-radius:5px; border:1px solid var(--line); color:var(--muted); background:var(--soft); opacity:1; }
+#accountList .credit-chip.ready { background:#fff4cf; color:#784710; border-color:#e8bf6f; font-weight:600; }
+#accountList .credit-chip:enabled:hover { border-color:currentColor; }
+.name-editor { width:min(560px,92vw); color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:20px; }
+.name-editor::backdrop { background:#10182755; }
+.name-editor h2 { margin:0 0 16px; font-size:18px; }
+.name-tools,.name-list>div { display:flex; gap:12px; align-items:center; padding:7px 4px; }
+.name-editor input:not([type]) { width:32%; padding:7px; color:inherit; background:var(--surface); border:1px solid var(--line); border-radius:6px; }
+.name-list { max-height:52vh; overflow:auto; }
+.name-list>div { border-top:1px solid var(--line); }
+.name-list span,.name-list small { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.name-list span { flex:1; }
+.name-list small { color:var(--muted); }
+.name-editor [role=alert] { color:#c33; }

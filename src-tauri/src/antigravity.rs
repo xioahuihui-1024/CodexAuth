@@ -465,7 +465,14 @@ impl Core {
         cli_info: cli::CliInfo,
         account: &vault::VaultAccount,
     ) {
-        if !cli_info.installed || !cli_info.supports_usage || self.gravity_usage_job.is_some() {
+        if !cli_info.installed || !cli_info.supports_usage {
+            return;
+        }
+        if self.gravity_usage_job.is_some() {
+            self.gravity_auto
+                .backup_due
+                .insert(account.id.clone(), ms());
+            self.gravity_auto.next_backup_scan = ms() + 5000;
             return;
         }
         if self
@@ -934,6 +941,15 @@ impl Core {
                     .as_bool()
                     .unwrap_or_else(|| self.store.setting("restartAfterSwitch") != false);
                 self.switch_gravity_account(id, restart)
+            }
+            "account:rename-batch" => {
+                let mut vault = vault::load(&root)?;
+                for (id, v) in args[1].as_object().ok_or("缺少名称")? {
+                    vault::rename_account(&mut vault, id, text(v))?;
+                }
+                vault::save(&root, &vault)?;
+                self.emit_gravity_changed();
+                self.build_gravity_auth_state(false, false)
             }
             "gravity:auth-rename" => {
                 let mut vault = vault::load(&root)?;
@@ -1492,6 +1508,10 @@ impl Core {
                 row.usage_error = Some(
                     if error.code == "AGY_AUTH" {
                         "reauth"
+                    } else if error.code == "AGY_LIMIT" {
+                        "limit"
+                    } else if error.code == "AGY_NETWORK" {
+                        "network"
                     } else {
                         "stale"
                     }

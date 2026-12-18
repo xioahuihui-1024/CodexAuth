@@ -178,6 +178,7 @@ impl Core {
         password(p)?;
         let all = match scope {
             "current" => false,
+            s if s.starts_with("codex-one:") || s.starts_with("gravity-one:") => false,
             "gravity" | "codex" | "all" => true,
             _ => return Err("参数格式错误。".into()),
         };
@@ -190,7 +191,7 @@ impl Core {
         } else {
             json!([
                 "save",
-                self.tr("导出当前账号凭证", "Export current credentials"),
+                self.tr("导出单个账号凭证", "Export one account"),
                 format!("CapySwitch-account-{date}.codingauth")
             ])
         };
@@ -203,26 +204,44 @@ impl Core {
 
     fn write_export(&mut self, p: &str, scope: &str, choice: &V) -> Result<V> {
         let date = chrono::Utc::now().date_naive();
-        let live = if scope == "gravity" {
+        let live = if scope == "gravity" || scope.starts_with("gravity-one:") {
             None
         } else {
             read(&self.store.home.join("auth.json"))?
                 .map(Auth::parse)
                 .transpose()?
         };
-        if scope == "current" {
-            let a = live.ok_or("未检测到当前登录。")?;
+        if scope == "current" || scope.contains(':') {
+            let encoded = if let Some(id) = scope.strip_prefix("gravity-one:") {
+                let row = vault::load(&self.gravity_storage_dir()?)?
+                    .accounts
+                    .into_iter()
+                    .find(|r| r.id == id)
+                    .ok_or("未找到账号")?;
+                encode_gravity(&row, self.store.vault(true)?, p)?
+            } else if let Some(id) = scope.strip_prefix("codex-one:") {
+                let row = self.store.rows()[self.store.pos(id)?].clone();
+                let auth = match live.filter(|a| a.key() == key(&row["identity"])) {
+                    Some(a) => a,
+                    None => self.store.saved(id)?,
+                };
+                encode(&auth, text(&row["displayName"]), p)?
+            } else if scope == "current" {
+                let a = live.ok_or("未检测到当前登录。")?;
+                let name = self
+                    .store
+                    .find(&a.key())
+                    .map(|i| self.store.rows()[i]["displayName"].clone())
+                    .unwrap_or_else(|| a.label(""));
+                encode(&a, text(&name), p)?
+            } else {
+                return Err("参数格式错误。".into());
+            };
             let mut path = string(&choice["filePath"])?.to_string();
             let append_extension = !path.to_lowercase().ends_with(".codingauth");
             if append_extension {
                 path.push_str(".codingauth")
             }
-            let name = self
-                .store
-                .find(&a.key())
-                .map(|i| self.store.rows()[i]["displayName"].clone())
-                .unwrap_or_else(|| a.label(""));
-            let encoded = encode(&a, text(&name), p)?;
             if append_extension {
                 // The save dialog never confirmed overwriting the suffixed path.
                 use std::io::Write;
@@ -803,11 +822,40 @@ mod tests {
         accounts.accounts[0].subject = Some("verified-at-login".into());
         accounts.accounts[0].tier = Some("test-tier".into());
         vault::save(&src.gravity_storage_dir().unwrap(), &accounts).unwrap();
+        let single = tmp.path().join("one.codingauth");
+        let pick = json!({"filePath":single});
+        for invalid in ["gravity-one:missing", "codex-one:missing"] {
+            assert!(src.write_export(password, invalid, &pick).is_err());
+            assert!(!single.exists());
+        }
+        src.write_export(
+            password,
+            &format!("gravity-one:{}", accounts.accounts[0].id),
+            &pick,
+        )
+        .unwrap();
+        assert!(single.is_file());
+        assert!(!std::fs::read_to_string(single)
+            .unwrap()
+            .contains("demo-secret"));
         std::fs::write(
             src.store.home.join("auth.json"),
             crate::tests::auth("source"),
         )
         .unwrap();
+        let mut other = make("other");
+        let saved = Auth::parse(crate::tests::auth("saved")).unwrap();
+        other
+            .store
+            .save_batch(vec![(saved, "Backup".to_owned(), true, false)], false)
+            .unwrap();
+        let scope = format!("codex-one:{}", text(&other.store.rows()[0]["id"]));
+        let file = tmp.path().join("saved.codingauth");
+        other
+            .write_export(password, &scope, &json!({"filePath":file}))
+            .unwrap();
+        assert!(file.is_file());
+        assert!(!other.store.home.join("auth.json").exists());
         let active = crate::tests::auth("local");
         let path = dest.store.home.join("auth.json");
         std::fs::write(&path, &active).unwrap();

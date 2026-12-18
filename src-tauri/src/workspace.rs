@@ -230,6 +230,9 @@ pub fn valid(a: &V) -> bool {
     }
 }
 
+fn browser_page(url: &str) -> bool {
+    url == "about:blank" || site(url.strip_prefix("blob:").unwrap_or(url)).is_some()
+}
 fn site(url: &str) -> Option<tauri::Url> {
     let u = tauri::Url::parse(url).ok()?;
     let host = u.host_str()?;
@@ -416,12 +419,11 @@ fn create(w: &WebviewWindow, id: &str) -> Result<Tab> {
         .with_visible(false)
         .with_bounds(bounds(w)?)
         .with_devtools(false)
-        .with_browser_accelerator_keys(false)
+        .with_browser_accelerator_keys(true)
         .with_general_autofill_enabled(false)
-        .with_default_context_menus(false)
+        .with_default_context_menus(true)
         .with_navigation_handler(move |url| {
-            let ok = url == "about:blank"
-                || site(&url).is_some()
+            let ok = browser_page(&url)
                 || allowed_callback
                     .borrow()
                     .as_ref()
@@ -429,12 +431,13 @@ fn create(w: &WebviewWindow, id: &str) -> Result<Tab> {
             denied.set(!ok);
             ok
         })
-        .with_new_window_req_handler(move |_, _| {
+        .with_new_window_req_handler(move |url, _| {
+            if browser_page(&url) {
+                return wry::NewWindowResponse::Allow;
+            }
             popup.set(true);
             wry::NewWindowResponse::Deny
         })
-        .with_permission_handler(|_| wry::PermissionResponse::Deny)
-        .with_download_started_handler(|_, _| false)
         .with_on_page_load_handler(move |event, _| {
             busy.set(matches!(event, wry::PageLoadEvent::Started))
         })
@@ -671,7 +674,7 @@ pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
                 .await
                 .map_err(|_| Fail::from("无法读取账号"))?;
             return Ok(V::Array(saved["accounts"].as_array().into_iter().flatten().map(|a| json!({
-                "email":a["email"],"plan":a["planType"].as_str().or_else(||a["quotaSnapshot"]["planType"].as_str()),
+                "displayName":a["displayName"],"email":a["email"],"plan":a["planType"].as_str().or_else(||a["quotaSnapshot"]["planType"].as_str()),
                 "until":a["subscription"]["activeUntil"],"disabled":a["disabled"],"reauth":a["needsReauth"]
             })).collect()));
         }
@@ -1951,6 +1954,17 @@ mod tests {
 
     #[test]
     fn workspace_address_and_oauth() {
+        assert!(browser_page("blob:https://example.org/abc"));
+        assert!(browser_page("https://example.org/image.png"));
+        for url in [
+            "file:///x",
+            "javascript:alert(1)",
+            "blob:file:///x",
+            "http://localhost",
+            "blob:https://127.0.0.1/x",
+        ] {
+            assert!(!browser_page(url));
+        }
         assert!(site("https://example.com/docs").is_some());
         for url in [
             "http://example.com",
