@@ -596,6 +596,8 @@ async function run() {
     await click('[data-account-id="backup"] [data-account-action="open-environment"]');
     await page.waitForFunction('JSON.parse(localStorage.getItem("capy.browser.v1")||"[]").length===1');
     assert.match(await page.innerText('[data-account-id=current] .account-expiry'),/2031/);
+    assert.match(await page.innerText('[data-account-id=current] .account-expiry'),/剩 \d+ 天/);
+    assert.match(await page.innerText('#quota-details-backup'),/backup@example.com/);
     assert.match(await page.innerText('[data-account-id=backup] .account-expiry'),/未知/);
     assert.match(await page.innerText('[data-account-id=backup] .account-expiry-detail'),/暂无到期日期/);
     const createdProfile=await evaluate('JSON.parse(localStorage.getItem("capy.browser.v1"))[0]');

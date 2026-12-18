@@ -1736,3 +1736,10 @@ html:lang(en) #mobileOpen span[lang="zh"],html:not(:lang(en)) #mobileOpen span[l
 .plan-badge[data-status=disabled] { background:#edf0f4; color:#576579 }
 #toggleDisabledBtn:disabled { opacity:.5; cursor:default }
 #accountMenu button[hidden] { display:none }
+
+#accountList .identity-icon { display:grid; place-items:center; flex:none; width:21px; height:21px; background:#d8eeed; color:#105955; border-radius:50%; font:700 11px/1 system-ui; overflow:hidden }
+.identity-icon img { width:100%; height:100%; object-fit:cover }
+#accountList .account-card:is([data-availability=blocked],[data-availability=reauth]) { background:linear-gradient(90deg,#fff0ed,transparent 70%); box-shadow:inset 3px 0 #c83746 }
+#accountList .account-card[data-availability=disabled] { background:#eff1f5; box-shadow:inset 3px 0 #818997 }
+#accountList .plan-badge[data-status=blocked] { color:white; background:#b82538; font-weight:650 }
+#accountList .account-card[data-availability=blocked] .account-action.primary { color:#635c61; background:transparent; border-color:#dad5d8 }

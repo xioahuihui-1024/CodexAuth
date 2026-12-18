@@ -167,3 +167,7 @@ body:has(#recipeStatus:not([hidden])) #vault, body:has(#verification:not([hidden
 #recipeSetup.vault-only #credentialList { max-height:calc(100vh - 330px); min-height:60px }
 #recipeSetup.vault-only .row { margin-top:0 }
 #credentialList .credential-entry p { margin-top:6px }
+
+.entry small.profile-summary { display:block; font-size:10.5px; line-height:1.25; font-variant-numeric:tabular-nums }
+.entry .avatar,.entry .avatar img { border-radius:50% }
+.current-otp { display:block; margin:8px 0; border-radius:8px; padding:8px 12px; background:#dcf7ee; color:#075a4c; font:600 16px/1.5 Consolas,monospace }

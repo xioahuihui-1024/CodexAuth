@@ -211,7 +211,17 @@ pub fn valid(a: &V) -> bool {
                         })
                 })
         }
-        Some("recipe-status" | "recipe-stop" | "credentials-list") => args.len() == 1,
+        Some("credential-code") => {
+            args.len() == 2
+                && a[1].as_str().is_some_and(|email| {
+                    email.len() <= 254
+                        && email.contains('@')
+                        && !email.contains(char::is_whitespace)
+                })
+        }
+        Some("recipe-status" | "recipe-stop" | "credentials-list" | "profile-summary") => {
+            args.len() == 1
+        }
         Some(
             "cover" | "uncover" | "home" | "back" | "forward" | "reload" | "resize" | "status"
             | "pause",
@@ -578,7 +588,9 @@ pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
         Some("recipe-stop") => return recipe_stop(),
         Some("profile-avatar") => {
             let result = recipe_eval(w, a[1].as_str().unwrap(), &json!({"mode":"avatar"})).await;
-            return Ok(result["avatar"].clone());
+            return Ok(
+                json!({"avatar":result["avatar"],"email":result["email"],"name":result["name"]}),
+            );
         }
         Some("external-login") => {
             let reply = main_result(w, move |_| -> Result<Reply> {
@@ -651,6 +663,32 @@ pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
                 }
             }
             return Ok(recipe_view(guard.as_ref()));
+        }
+        Some("profile-summary") => {
+            let engine = w.state::<crate::engine::Engine>().inner().clone();
+            let saved = engine
+                .call("state:get", json!([true]))
+                .await
+                .map_err(|_| Fail::from("无法读取账号"))?;
+            return Ok(V::Array(saved["accounts"].as_array().into_iter().flatten().map(|a| json!({
+                "email":a["email"],"plan":a["planType"].as_str().or_else(||a["quotaSnapshot"]["planType"].as_str()),
+                "until":a["subscription"]["activeUntil"],"disabled":a["disabled"],"reauth":a["needsReauth"]
+            })).collect()));
+        }
+        Some("credential-code") => {
+            let email = a[1].as_str().unwrap();
+            let rows = load_credentials_file(&credential_file_path(w))?;
+            let now = unix_now();
+            let code = rows
+                .iter()
+                .find(|row| {
+                    row["email"]
+                        .as_str()
+                        .is_some_and(|e| e.eq_ignore_ascii_case(email))
+                })
+                .and_then(|row| row["totpSecret"].as_str())
+                .and_then(|key| crate::workspace_recipe::totp_at(key, now).ok());
+            return Ok(json!({"code":code,"remaining":30-now%30}));
         }
         Some("credentials-list") => {
             return Ok(json!({
@@ -2033,6 +2071,14 @@ mod tests {
         assert!(valid(&json!(["recipe-status"])));
         assert!(valid(&json!(["recipe-stop"])));
         assert!(valid(&json!(["credentials-list"])));
+        assert!(valid(&json!(["profile-summary"])));
+        assert!(valid(&json!(["credential-code", "sample@example.com"])));
+        assert!(!valid(&json!(["credential-code", ""])));
+        assert!(!valid(&json!([
+            "credential-code",
+            "sample@example.com",
+            "extra"
+        ])));
         for a in [
             json!(["open", "../other"]),
             json!(["open", HOME]),

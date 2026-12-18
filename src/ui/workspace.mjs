@@ -3,7 +3,7 @@ const english = localStorage.getItem("codexauth.language") === "en";
 document.documentElement.lang = english ? "en" : "zh-CN";
 const l = (zh,en) => english ? en : zh;
 const strings = {
-  vault:l("登录凭据","Saved logins"),external:l("用系统浏览器登录","Use default browser"),
+  vault:l("账号资料 · 密码与 2FA","Account · Password & 2FA"),external:l("用系统浏览器登录","Use default browser"),
   add:l("新建环境","New profile"), profiles:l("浏览器环境","Profiles"),
   alias:l("环境名称","Profile name"), cancel:l("取消","Cancel"), pause:l("全部休眠","Sleep all"),
   title:l("每个账号，一个独立环境","A separate space for each account"),
@@ -53,6 +53,36 @@ function button(label, cls, fn) {
   return b;
 }
 const validAvatar=value=>typeof value==="string" && value.length<=16384 && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(value);
+let summaries=new Map();
+async function refreshSummaries(){
+  try {
+    const accounts=await invoke("profile-summary");
+    if(!Array.isArray(accounts))return;
+    const next=new Map();
+    for(const a of accounts){
+      const email=a.email?.toLowerCase();
+      if(!email)continue;
+      next.set(email,next.has(email)?null:a);
+    }
+    summaries=next;
+    renderList();
+  } catch { /* A standalone browser profile needs no saved Codex login. */ }
+}
+function describeProfile(p){
+  const a=summaries.get(p.name.toLowerCase());
+  if(!a)return "";
+  const days=Math.ceil((Date.parse(a.until)-Date.now())/86400000);
+  const expiry=!Number.isFinite(days)?l("到期未知","Expiry unknown"):days<=0?l("到期待核实","Check expiry"):l("剩 "+days+" 天",days+"d left");
+  return [a.plan?.toUpperCase()||l("套餐未知","Unknown plan"),a.disabled?l("已禁用","Disabled"):a.reauth?l("需重登","Sign in"):expiry].join(" · ");
+}
+function syncIdentity(id,value){
+  const p=profiles.find(item=>item.id===id);
+  if(!p || typeof value?.email!=="string" || value.email.toLowerCase()!==p.name.toLowerCase())return;
+  const fullName=typeof value.name==="string"?value.name.trim().slice(0,80):"";
+  const avatar=validAvatar(value.avatar)?value.avatar:null;
+  if(p.fullName===fullName && p.avatar===avatar)return;
+  if(save(profiles.map(item=>item===p?{...p,fullName,avatar}:item)))renderList();
+}
 function cacheAvatar(id,avatar){
   if(!validAvatar(avatar))return;
   const profile=profiles.find(p=>p.id===id);
@@ -67,7 +97,7 @@ function renderList() {
   const list=by("list"), scroll=list.scrollTop;
   list.replaceChildren();
   const query=by("find").value.toLowerCase().trim();
-  const rows=profiles.filter(p=>!!p.archived===archived && p.name.toLowerCase().includes(query));
+  const rows=profiles.filter(p=>!!p.archived===archived && [p.name,p.fullName,describeProfile(p)].join(" ").toLowerCase().includes(query));
   const directory=profiles.filter(p=>!p.archived).length>=5 && !archived;
   const aliases=new Map();
   for(const p of rows){
@@ -94,7 +124,7 @@ function renderList() {
     const icon=document.createElement("span"), desc=document.createElement("div");
     icon.className="avatar";
     const local=p.name.split("@")[0];
-    const initials=local.match(/\d{2}$/)?.[0] || Array.from(local).slice(0,2).join("").toUpperCase();
+    const initials=p.fullName?p.fullName.split(/\s+/).slice(0,2).map(s=>Array.from(s)[0]).join("").toUpperCase():local.match(/\d{2}$/)?.[0] || Array.from(local).slice(0,2).join("").toUpperCase();
     let hash=0;
     for(const c of p.id) hash=(Math.imul(31,hash)+c.charCodeAt(0))>>>0;
     icon.style.setProperty("--hue",String(hash%360));
@@ -112,9 +142,14 @@ function renderList() {
     name.textContent=directory && local && aliases.get(local.toLowerCase())===1 ? local : p.name;
     name.title=p.name;
     state.textContent=archived?l("点击恢复","Restore"):current?l("正在查看","Viewing"):active.live.includes(p.id)?l("后台打开","In background"):p.id===recent?l("最近使用","Recent"):l("未打开","Closed");
+    const summary=describeProfile(p);
+    if(summary && !archived){
+      state.textContent=summary;
+      state.className="profile-summary";
+    }
     row.classList.toggle("live",active.live.includes(p.id));
     row.classList.toggle("recent",!archived && p.id===recent);
-    open.title=p.name+" · "+state.textContent;
+    open.title=[p.fullName,p.name,state.textContent].filter(Boolean).join(" · ");
     open.setAttribute("aria-label",open.title);
     if(directory){
       const tile=button("","profile-tile",()=>command("open",p.id));
@@ -124,7 +159,7 @@ function renderList() {
       const title=document.createElement("b"), detail=document.createElement("small");
       const at=p.name.lastIndexOf("@");
       title.textContent=at>0?p.name.slice(0,at):p.name;
-      detail.textContent=at>0?p.name.slice(at):state.textContent;
+      detail.textContent=summary || (at>0?p.name.slice(at):state.textContent);
       info.append(title,detail);
       tile.append(icon.cloneNode(true),info);
       if(p.id===recent){
@@ -375,7 +410,7 @@ async function command(op,...args) {
     }
     renderState(data);
     if(op==="status" && data.id && data.host==="chatgpt.com" && !data.loading && !data.authorizing){
-      invoke("profile-avatar",data.id).then(value=>cacheAvatar(data.id,value)).catch(()=>{});
+      invoke("profile-avatar",data.id).then(value=>syncIdentity(data.id,value)).catch(()=>{});
     }
     if(data.authorizing && !authorizing && !stopping) lockAuth(true);
     if(authorizing) await pollAuth();
@@ -493,8 +528,15 @@ async function loadSavedCredentials(){
     const entry=document.createElement("details");
     entry.className="credential-entry";
     const summary=document.createElement("summary");
-    summary.textContent=row.email||"";
+    const profile=profiles.find(p=>p.name.toLowerCase()===row.email?.toLowerCase());
+    summary.textContent=[row.email,profile?.fullName,profile && describeProfile(profile)].filter(Boolean).join(" · ");
     entry.append(summary);
+    const reveal=document.createElement("details");
+    const revealLabel=document.createElement("summary");
+    revealLabel.textContent=l("显示密码和密钥","Reveal password and secret");
+    reveal.append(revealLabel);
+    entry.append(reveal);
+    entry.addEventListener("toggle",()=>{if(!entry.open)reveal.open=false;});
     for(const [label,value] of [[l("密码","Password"),row.password],[l("TOTP 密钥","TOTP secret"),row.totpSecret]]){
       const line=document.createElement("p");
       const name=document.createElement("b");
@@ -502,7 +544,35 @@ async function loadSavedCredentials(){
       const code=document.createElement("code");
       code.textContent=value||l("未保存","Not saved");
       line.append(name,code);
-      entry.append(line);
+      reveal.append(line);
+    }
+    if(row.totpSecret){
+      const otp=document.createElement("output");
+      otp.className="current-otp";
+      summary.after(otp);
+      let timer, generation=0;
+      async function refresh(){
+        clearTimeout(timer);
+        const gen=++generation;
+        otp.textContent="";
+        if(!entry.open || !entry.isConnected || document.hidden)return;
+        try{
+          const result=await invoke("credential-code",row.email);
+          if(gen!==generation || !entry.open || !entry.isConnected)return;
+          if(!result?.code)throw Error();
+          const end=Date.now()+result.remaining*1000;
+          function tick(){
+            if(!entry.isConnected || !entry.open || document.hidden){otp.textContent="";return;}
+            const left=Math.ceil((end-Date.now())/1000);
+            if(left<=0){refresh();return;}
+            otp.textContent="2FA   "+result.code+"   ·   "+left+"s";
+            timer=setTimeout(tick,500);
+          }
+          tick();
+        }catch{otp.textContent=l("验证码不可用","Code unavailable");}
+      }
+      entry.addEventListener("toggle",refresh);
+      entry.refreshCode=refresh;
     }
     host.append(entry);
   }
@@ -554,7 +624,20 @@ function closeRecipeSetup(){
   by("welcome").hidden=!!active.id;
 }
 by("batch").onclick=()=>openRecipeSetup();
-by("vault").onclick=()=>openRecipeSetup(true);
+by("vault").onclick=async()=>{
+  await openRecipeSetup(true);
+  const p=profiles.find(item=>item.id===active.id);
+  if(p?.name.includes("@") && by("credentialPanel").open){
+    vaultSearch.value=p.name;
+    filterVault();
+  }
+};
+document.addEventListener("visibilitychange",()=>{
+  for(const entry of by("credentialList").querySelectorAll("details[open]"))entry.refreshCode?.();
+  if(!document.hidden)refreshSummaries();
+});
+refreshSummaries();
+setInterval(()=>{if(!document.hidden && !recipeBusy)refreshSummaries();},60000);
 by("recipeDismiss").onclick=closeRecipeSetup;
 by("recipeRun").onclick=async()=>{
   if(recipeStarting||recipeBusy||busy)return;

@@ -132,7 +132,28 @@ function (p) {
     // Keep only a small raster thumbnail. Never send a signed image URL to the host.
     async function thumbnail(user) {
       const profile = document.querySelector('[data-testid="accounts-profile-button"] img, [data-testid="profile-button"] img, img[alt="Profile image"]');
-      const source = user.image || user.picture || profile?.currentSrc;
+      // ChatGPT can show a colored monogram instead of a photo.
+      const button = document.querySelector('[data-testid="accounts-profile-button"], [data-testid="profile-button"]');
+      if (button && !profile && typeof user.name === "string") {
+        const letters = user.name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join("").toUpperCase();
+        for (const item of button.querySelectorAll("span,div")) {
+          if (!letters || item.textContent.trim().toUpperCase() !== letters || !visible(item)) continue;
+          const style = getComputedStyle(item);
+          if (style.backgroundColor === "rgba(0, 0, 0, 0)") continue;
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 48;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = style.backgroundColor;
+          ctx.fillRect(0, 0, 48, 48);
+          ctx.fillStyle = style.color;
+          ctx.font = "500 19px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(letters, 24, 25);
+          return canvas.toDataURL();
+        }
+      }
+      const source = profile?.currentSrc || user.image || user.picture;
       if (!source) return null;
       try {
         const url = new URL(source, location.href);
@@ -269,11 +290,15 @@ function (p) {
         G.avatarPending = true;
         fetch("/api/auth/session", { credentials: "include", cache: "no-store" })
           .then(response => response.ok ? response.json() : null)
-          .then(async data => { G.avatar = data?.user ? await thumbnail(data.user) : null; })
-          .catch(() => { G.avatar = null; })
+          .then(async data => {
+            const user = data?.user;
+            const avatar = user ? await thumbnail(user) : null;
+            G.profile = { avatar, email: user?.email || "", name: user?.name || "" };
+          })
+          .catch(() => { G.profile = null; })
           .finally(() => { G.avatarAt = Date.now(); G.avatarPending = false; });
       }
-      return { avatar: G.avatar };
+      return G.avatarPending ? {} : G.profile || {};
     }
 
     if (p.mode === "configure" || p.mode === "phone") {

@@ -211,6 +211,7 @@ export function refreshPlan() {
     if (!list.contains(card)) { entries.delete(id); continue; }
     const weeklyLock = weeklyBlocked(account, now);
     gauges.forEach(g => drawWindow(g, g.kind, account.quotaSnapshot?.[g.kind], now, weeklyLock));
+    card.dataset.availability = account.disabled ? "disabled" : account.needsReauth ? "reauth" : assess(account,now);
     if (account.disabled) {
       badge.dataset.status = "disabled";
       setText(badge, t("已禁用"));
@@ -223,6 +224,15 @@ export function refreshPlan() {
     if (account.isActive) active = status;
     badge.dataset.status = status;
     setText(badge, { ready: t("余量充足"), low: t("余量偏低"), check: t("待核实"), blocked: t("暂不可用") }[status]);
+    if(status==="blocked"){
+      const en=document.documentElement.lang==="en";
+      const exhausted=["weekly","session"].find(k=>{
+        const w=account.quotaSnapshot?.[k];
+        return w && w.resetsAt*1000>now && q.displayRemainingPercent(w)===0;
+      });
+      if(account.needsReauth)setText(badge,t("需要重新登录"));
+      else if(exhausted)setText(badge,exhausted==="weekly"?(en?"Weekly exhausted":"周额度用尽"):(en?"5h exhausted":"5 小时用尽"));
+    }
     badge.title = status === "check" ? t("数据缺失、刷新失败或超过 15 分钟，请先核实") : buttons[level].title;
   }
   updateQueue(now);

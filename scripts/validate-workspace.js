@@ -11,6 +11,8 @@ async function test() {
     window.__TAURI_INTERNALS__={invoke:async (_, {op,args})=>{
       if(op!=="workspace:action") throw Error("Unexpected command");
       const [action,id,profileMap]=args;
+      if(action==="credential-code")return {code:"012345",remaining:29};
+      if(action==="profile-summary")return [{email:"first@example.com",plan:"plus",until:new Date(Date.now()+864000000).toISOString()}];
       if(action==="credentials-list"){
         return {credentials:[
           {email:"first@example.com",password:"stored-pass-1",totpSecret:"JBSWY3DPEHPK3PXP"},
@@ -170,10 +172,13 @@ async function test() {
     await page.click("#batch");
     await page.waitForSelector("#recipePage",{state:"visible"});
     assert.equal(await page.locator("#recipeSetup").isVisible(),true);
-    await page.click("#credentialPanel summary");
+    await page.click("#credentialPanel > summary");
     await page.waitForSelector(".credential-entry");
     await page.locator(".credential-entry summary").first().click();
-    await page.locator(".credential-entry summary").nth(1).click();
+    await page.locator(".credential-entry > summary").nth(1).click();
+    assert.equal(await page.locator(".credential-entry code:visible").count(),0);
+    for(const label of await page.locator(".credential-entry details > summary").all())await label.click();
+    await page.waitForFunction(()=>document.querySelector(".current-otp")?.textContent.includes("012345"));
     const savedCredentialView=await page.innerText("#credentialList");
     for(const text of ["first@example.com","second@example.com","stored-pass-1","stored-pass-2","JBSWY3DPEHPK3PXP"]) assert.ok(savedCredentialView.includes(text),text);
     await page.fill("#recipeInput","INVALID");

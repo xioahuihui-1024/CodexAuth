@@ -17,6 +17,26 @@ function actionButton(action, className) {
   return button;
 }
 
+let browserProfiles;
+function linkedProfile(email){
+  if(!email)return;
+  if(!browserProfiles){
+    browserProfiles = new Map();
+    try {
+      for(const p of JSON.parse(localStorage.getItem("capy.browser.v1") || "[]")){
+        if(typeof p?.name==="string")browserProfiles.set(p.name.toLowerCase(),p);
+      }
+    } catch { /* Browser data is optional. */ }
+  }
+  return browserProfiles.get(email.toLowerCase());
+}
+window.addEventListener("storage",event=>{
+  if(event.key==="capy.browser.v1" || event.key===null){
+    browserProfiles=undefined;
+    if(state.snapshot)renderAccounts(state.snapshot);
+  }
+});
+
 function createCard(id) {
   const element = node("article", "account-card");
   element.dataset.accountId = id;
@@ -25,7 +45,9 @@ function createCard(id) {
   const name = node("h3", "account-name");
   const pill = node("span", "active-pill");
   const plan = node("span", "tier-chip");
-  line.append(name, plan);
+  const icon = node("span", "identity-icon");
+  icon.setAttribute("aria-hidden","true");
+  line.append(icon, name, plan);
   const meta = node("div", "account-meta");
   const identity = node("span");
   const switched = node("span");
@@ -46,7 +68,20 @@ function createCard(id) {
     const expanded = state.expandedAccountId === id;
     element.classList.toggle("expanded", expanded);
     setText(name, account.displayName);
-    name.title = account.displayName;
+    const profile = linkedProfile(account.email);
+    const fullName = typeof profile?.fullName==="string" ? profile.fullName : "";
+    const initials = fullName ? fullName.split(/\s+/).slice(0,2).map(s=>Array.from(s)[0]).join("") : (account.email||account.displayName||"?").split("@")[0].slice(0,2);
+    const image = profile?.avatar;
+    if(typeof image==="string" && image.length<=16384 && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(image)){
+      if(icon.firstChild?.src!==image){
+        const img=node("img");
+        img.alt="";
+        img.onerror=()=>{icon.textContent=initials.toUpperCase();};
+        img.src=image;
+        icon.replaceChildren(img);
+      }
+    }else setText(icon,initials.toUpperCase());
+    name.title = [fullName,account.displayName,account.email].filter(Boolean).join(" · ");
     setText(pill, t("当前"));
     if (account.isActive && !pill.parentNode) line.append(pill);
     if (!account.isActive) pill.remove();
@@ -56,7 +91,9 @@ function createCard(id) {
     identity.hidden = !identity.textContent;
     identity.title = identity.textContent;
     const subscription = q.subscriptionDisplay(account.subscription, Date.now(), true);
-    setText(expiry, subscription.label);
+    const days = Math.ceil((Date.parse(account.subscription?.activeUntil)-Date.now())/86400000);
+    const remaining = days>0 ? (document.documentElement.lang==="en" ? " · "+days+"d left" : " · 剩 "+days+" 天") : "";
+    setText(expiry, subscription.label+remaining);
     expiry.title = subscription.title;
     expiry.classList.toggle("past", Date.parse(account.subscription?.activeUntil) <= Date.now());
     const quota = account.quotaSnapshot;
@@ -78,6 +115,9 @@ function createCard(id) {
     more.setAttribute("aria-label", t("{0}：更多操作", account.displayName));
     if (expanded) {
       const next = createAccountQuotaDetails(account);
+      const info = node("p","account-detail-status");
+      info.textContent = [fullName,account.email,plan.textContent,remaining.replace(/^ · /,"")].filter(Boolean).join(" · ");
+      next.prepend(info);
       if (details) {
         const check = details.querySelector("button");
         if (check?.disabled) next.querySelector("button")?.replaceWith(check);
