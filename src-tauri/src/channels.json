@@ -36,6 +36,8 @@
   "checkAccountQuota": "account:check-quota",
   "reorderAccounts": "account:reorder",
   "reauthAccount": "account:reauth",
+  "renameBatch": "account:rename-batch",
+  "useResetCard": "account:use-card",
   "updateAccount": "account:update",
   "deleteAccount": "account:delete",
   "updateSettings": "settings:update",

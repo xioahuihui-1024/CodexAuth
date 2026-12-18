@@ -349,6 +349,8 @@ fn permitted(label: &str, op: &str) -> bool {
         | "account:cancel-portable"
         | "account:import-portable"
         | "account:import-codexauth"
+        | "account:rename-batch"
+        | "account:use-card"
         | "account:update"
         | "account:delete"
         | "quota:refresh-stale"
@@ -426,6 +428,21 @@ fn valid(op: &str, a: &V) -> bool {
                 _ => false,
             })
         }),
+        "account:rename-batch" => {
+            matches!(a[0].as_str(), Some("codex" | "gravity"))
+                && a[1].as_object().is_some_and(|items| {
+                    !items.is_empty()
+                        && items.iter().all(|(id, v)| {
+                            !id.is_empty()
+                                && v.as_str().is_some_and(|n| {
+                                    !n.trim().is_empty()
+                                        && n.chars().count() <= 48
+                                        && !n.chars().any(char::is_control)
+                                })
+                        })
+                })
+        }
+        "account:use-card" => a[0].is_string() && a[1].as_i64().is_some_and(|n| n > 0),
         "account:update" => {
             a[0].is_string()
                 && a[1].as_object().is_some_and(|p| {
@@ -438,7 +455,15 @@ fn valid(op: &str, a: &V) -> bool {
         "account:switch" | "account:check-quota" | "account:import-portable" => a[0].is_string(),
         "account:export-portable" => {
             a[0].is_string()
-                && matches!(a[1].as_str(), Some("current" | "all" | "codex" | "gravity"))
+                && (matches!(a[1].as_str(), Some("current" | "all" | "codex" | "gravity"))
+                    || a[1]
+                        .as_str()
+                        .and_then(|s| s.split_once(':'))
+                        .is_some_and(|(kind, id)| {
+                            matches!(kind, "codex-one" | "gravity-one")
+                                && !id.is_empty()
+                                && id.len() <= 128
+                        }))
         }
         "account:login-start" => {
             (a[0].is_null() || a[0].is_string())

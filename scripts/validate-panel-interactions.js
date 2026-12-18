@@ -216,6 +216,10 @@ function installFixture(appVersion, platform = "win32") {
       if (patch.autoSwitchCountdownSeconds) localStorage.setItem("fixture.countdown", patch.autoSwitchCountdownSeconds);
       return copy(fixture.snapshot);
     },
+    renameBatch: async (provider,names) => {
+      fixture.calls.push(["rename-batch",provider,names]);
+      return copy(fixture.snapshot);
+    },
     updateAccount: async (id, patch) => { Object.assign(fixture.snapshot.accounts.find(a => a.id === id), patch); return copy(fixture.snapshot); },
     switchAccount: async (id, options) => { fixture.calls.push(["switch", id, options]); return fixture.cancelSwitch ? { canceled: true } : copy(fixture.snapshot); },
     deleteAccount: async (id) => { fixture.calls.push(["delete", id]); return copy(fixture.snapshot); },
@@ -605,6 +609,17 @@ async function run() {
     assert.equal(createdProfile.archived,undefined);
     assert.ok(await evaluate('panelFixture.calls.some(c=>c[0]==="open-workspace" && c[1]===JSON.parse(localStorage.getItem("capy.browser.v1"))[0].id)'));
     await click('[data-account-id="backup"] .account-more');
+    await click("#exportOne");
+    await evaluate("document.querySelector('#transferPassword').value = document.querySelector('#transferConfirm').value = 'test-only-demo'");
+    await click("#transferSubmit");
+    assert.deepEqual(await evaluate("panelFixture.calls.filter(c => c[0] === 'portable-export').at(-1)"), ["portable-export","codex-one:backup"]);
+    await click('#accountsPage [popovertarget="transferMenu"]');
+    await click('#batchRename');
+    assert.equal(await page.locator('.name-list input:not([type])').first().inputValue(),"000");
+    await page.locator('.name-list input:not([type])').nth(1).fill("Custom");
+    await click('.name-editor .primary-btn');
+    assert.equal(await evaluate("panelFixture.calls.filter(c => c[0] === 'rename-batch').at(-1)[2].backup"),"Custom");
+    await click('[data-account-id="backup"] .account-more');
     assert.equal(await evaluate("document.querySelector('#accountMenu').matches(':popover-open')"), true);
     assert.equal(await evaluate("document.activeElement.id"), "accountDetailsBtn");
     assert.equal(await evaluate("document.querySelector('#accountMenu').getBoundingClientRect().bottom <= innerHeight"), true);
@@ -851,11 +866,16 @@ async function run() {
     assert.equal(await page.isVisible("#resetEvents"),true);
     await click('[data-period="168"]');
     assert.ok(await page.locator(".reset-event").count() > 0);
-    await evaluate("panelFixture.notify({scope:'account-quota',id:'backup',patch:{quotaSnapshot:{...panelFixture.quota,session:{...panelFixture.quota.session,usedPercent:100},weekly:{...panelFixture.quota.weekly,usedPercent:100}}}})");
+    await evaluate("panelFixture.notify({scope:'account-quota',id:'backup',patch:{quotaSnapshot:{...panelFixture.quota,resetCredits:{availableCount:2},session:{...panelFixture.quota.session,usedPercent:100},weekly:{...panelFixture.quota.weekly,usedPercent:100}}}})");
     await page.waitForSelector('#resetEvents [data-recovery=true]',{timeout:2000});
     assert.equal(await page.locator('#resetEvents [data-recovery=true]').count(),1);
     assert.match(await page.locator('#resetEvents [data-recovery=true]').textContent(),/周额度/);
     await click('#viewCooling');
+    const credit = page.locator('#accountList [data-account-id=backup] .credit-chip');
+    assert.equal(await credit.textContent(),"重置卡 2");
+    await credit.click({timeout:3000});
+    assert.match(await page.innerText('#confirmDialog'),/backup@example.com/);
+    await click('#confirmDialog [value="cancel"]');
     assert.equal(await page.isVisible('#accountsPage'),true);
     assert.equal(await page.locator('#accountList .account-card:visible').count(),1);
     assert.equal(await page.locator('#accountList .cooling:visible').count(),2);

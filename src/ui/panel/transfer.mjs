@@ -56,6 +56,84 @@ export function renderLegacyImport(snapshot) {
   }
 }
 
+function openNames(accounts, gravity, render) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "name-editor";
+  function add(parent, tag, text, cls) {
+    const el = document.createElement(tag);
+    if (text) el.textContent = t(text);
+    if (cls) el.className = cls;
+    parent.append(el);
+    return el;
+  }
+  add(dialog, "h2", "批量重命名");
+  const tools = add(dialog,"div","","name-tools");
+  const select = add(tools,"input");
+  select.type = "checkbox";
+  select.checked = true;
+  select.setAttribute("aria-label",t("全选"));
+  add(tools,"span","起始编号");
+  const start = add(tools,"input");
+  start.value = "000";
+  start.maxLength = 8;
+  start.inputMode = "numeric";
+  const fill = add(tools,"button","重新编号","ghost-btn");
+  const list = add(dialog,"div","","name-list");
+  const rows = accounts.map(a => {
+    const row = add(list,"div");
+    const check = add(row,"input");
+    check.type = "checkbox";
+    check.checked = true;
+    const label = add(row,"span");
+    label.textContent = a.displayName || a.email;
+    check.setAttribute("aria-label", label.textContent);
+    if (a.email && a.email !== label.textContent) add(label,"small").textContent = a.email;
+    label.title = [a.displayName,a.email].filter(Boolean).join(" · ");
+    const input = add(row,"input");
+    input.maxLength = 48;
+    input.setAttribute("aria-label",label.title);
+    check.onchange = () => {
+      input.disabled = !check.checked;
+      select.checked = rows.every(r => r.check.checked);
+      select.indeterminate = !select.checked && rows.some(r => r.check.checked);
+    };
+    return {a,check,input};
+  });
+  select.onchange = () => rows.forEach(r => { r.check.checked = select.checked; r.input.disabled = !select.checked; });
+  const error = add(dialog,"p");
+  error.setAttribute("role","alert");
+  fill.onclick = () => {
+    if (!/^[0-9]{1,8}$/.test(start.value)) return start.focus();
+    let n = Number(start.value);
+    for (const {check,input} of rows) if (check.checked) input.value = String(n++).padStart(start.value.length,"0");
+  };
+  fill.onclick();
+  const footer = add(dialog,"div","","dialog-actions");
+  add(footer,"button","取消","ghost-btn").onclick = () => dialog.close();
+  const save = add(footer,"button","保存","primary-btn");
+  dialog.oncancel = e => { if (save.disabled) e.preventDefault(); };
+  save.onclick = async () => {
+    const changes = rows.filter(r => r.check.checked && r.a.displayName !== r.input.value.trim());
+    const empty = changes.find(r => !r.input.value.trim());
+    if (empty) return empty.input.focus();
+    dialog.querySelectorAll("input,button").forEach(el => el.disabled = true);
+    try {
+      const names = Object.fromEntries(changes.map(({a,input}) => [a.id,input.value.trim()]));
+      const next = changes.length && await api.renameBatch(gravity ? "gravity" : "codex", names);
+      dialog.close();
+      showToast(t("已重命名") + " · " + changes.length);
+      if (!gravity && next) render(next);
+    } catch (e) {
+      error.textContent = e.message;
+      dialog.querySelectorAll("input,button").forEach(el => el.disabled = false);
+      rows.forEach(r => r.input.disabled = !r.check.checked);
+    }
+  };
+  dialog.onclose = () => dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 export function wireTransfer(render) {
   let transferMode = "current";
   let transferBusy = false;
@@ -145,10 +223,29 @@ export function wireTransfer(render) {
     });
   }
 
-  function openCredentialTransfer(mode) {
+  document.getElementById("exportOne").onclick = () => {
+    const account = state.snapshot?.accounts.find(a => a.id === state.menuAccountId);
+    closeMenu(els.accountMenu);
+    if (account) openCredentialTransfer("codex-one:" + account.id, account);
+  };
+  window.addEventListener("gravity-export-one", event => {
+    const account = event.detail;
+    if (account?.id) openCredentialTransfer("gravity-one:" + account.id, account);
+  });
+  document.getElementById("batchRename").onclick = async () => {
+    closeMenu(document.getElementById("transferMenu"));
+    const gravity = ["gravity","gravityUsage"].includes(state.activePage);
+    try {
+      const data = gravity ? await api.gravityAuthState(false,false) : state.snapshot;
+      if (!data?.accounts?.length) return showToast(t("暂无账号"));
+      openNames(data.accounts, gravity, render);
+    } catch (error) { showToast(error.message); }
+  };
+
+  function openCredentialTransfer(mode, account) {
     transferMode = mode;
     const exporting = mode !== "import";
-    const all = exporting && mode !== "current";
+    const all = exporting && mode !== "current" && !account;
     els.transferForm.reset();
     els.transferError.textContent = "";
     els.transferTitle.textContent = mode === "gravity" ? t("全部 Antigravity 账号")
@@ -161,6 +258,10 @@ export function wireTransfer(render) {
       : exporting
       ? t("导出当前登录的加密凭证。在另一台电脑导入时，需要相同的迁移密码。")
       : t("已选择 {0} 个凭证文件。输入这批文件共用的迁移密码即可批量导入；不同密码的文件请分批选择。", importSelection.count);
+    if (account) {
+      els.transferTitle.textContent = t("导出此账号");
+      els.transferDescription.textContent = [account.displayName,account.email].filter(Boolean).join(" · ") + " — " + t("加密凭证");
+    }
     els.transferDescription.title = exporting ? "" : importSelection.names.join("\n");
     els.transferConfirmGroup.hidden = !exporting;
     els.transferConfirm.required = exporting;
@@ -190,7 +291,7 @@ export function wireTransfer(render) {
         if (result.snapshot) render(result.snapshot);
         els.transferDialog.close();
         showToast(transferMode === "all" ? t("已导出 Codex {0} 个，Antigravity {1} 个", result.codexCount, result.gravityCount)
-          : exporting && transferMode !== "current" ? t("已导出 {0} 个账号的加密凭证", result.count)
+          : exporting && !transferMode.includes(":") && transferMode !== "current" ? t("已导出 {0} 个账号的加密凭证", result.count)
           : exporting ? t("加密凭证已导出，可在另一台电脑导入")
           : t("已导入 {0} 个账号{1}，在列表点击“切换”即可使用", result.importedCount, result.skippedCount ? t("，{0} 个账号保留本机凭证", result.skippedCount) : ""));
       }

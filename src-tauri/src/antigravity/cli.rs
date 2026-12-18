@@ -542,15 +542,31 @@ fn parse_reset_time(raw: Option<&str>) -> Option<i64> {
 }
 
 pub fn parse_usage_json(stdout: &str, checked_at: i64) -> Option<UsageSnapshot> {
-    let trimmed = stdout.trim();
-    let root: V = serde_json::from_str(trimmed).ok().or_else(|| {
-        trimmed
-            .lines()
-            .rev()
-            .find_map(|line| serde_json::from_str::<V>(line.trim()).ok())
-    })?;
-
-    let groups = root.pointer("/command/data/groups").and_then(V::as_array)?;
+    // Some CLI versions print diagnostics around the JSON document.
+    let groups_at = |v: &V| {
+        ["/command/data/groups", "/data/groups", "/groups"]
+            .into_iter()
+            .find(|path| v.pointer(path).is_some_and(V::is_array))
+    };
+    let root = stdout
+        .split('\n')
+        .scan(0, |pos, line| {
+            let offset = *pos;
+            *pos += line.len() + 1;
+            Some(offset)
+        })
+        .filter_map(|pos| stdout.get(pos..))
+        .map(|line| line.trim_start().trim_start_matches('\u{feff}'))
+        .filter(|s| s.starts_with('{'))
+        .take(64)
+        .filter_map(|s| {
+            serde_json::Deserializer::from_str(s)
+                .into_iter::<V>()
+                .next()?
+                .ok()
+        })
+        .find(|v| groups_at(v).is_some())?;
+    let groups = root.pointer(groups_at(&root)?)?.as_array()?;
 
     let mut buckets = Vec::new();
     for group in groups {
@@ -572,7 +588,8 @@ pub fn parse_usage_json(stdout: &str, checked_at: i64) -> Option<UsageSnapshot> 
             };
             let Some(fraction) = raw
                 .get("remaining_fraction")
-                .and_then(V::as_f64)
+                .or_else(|| raw.get("remainingFraction"))
+                .and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok()))
                 .filter(|v| v.is_finite())
             else {
                 continue;
@@ -592,7 +609,11 @@ pub fn parse_usage_json(stdout: &str, checked_at: i64) -> Option<UsageSnapshot> 
                 .unwrap_or(id)
                 .trim()
                 .to_owned();
-            let resets_at = parse_reset_time(raw.get("reset_time").and_then(V::as_str));
+            let resets_at = parse_reset_time(
+                raw.get("reset_time")
+                    .or_else(|| raw.get("resetTime"))
+                    .and_then(V::as_str),
+            );
             buckets.push(UsageBucket {
                 id: id.to_owned(),
                 group: group_name.clone(),
@@ -640,6 +661,27 @@ fn usage_cli_args(cli: &CliInfo) -> &'static [&'static str] {
 
 fn classify_usage_error(code: i32, out: &str, err: &str) -> crate::Fail {
     let combined = format!("{out}\n{err}").to_ascii_lowercase();
+    if [
+        "too many requests",
+        "rate limit exceeded",
+        "resource_exhausted",
+    ]
+    .iter()
+    .any(|s| combined.contains(s))
+    {
+        return crate::Fail::new("AGY_LIMIT", "查询频繁，请稍后刷新。");
+    }
+    if [
+        "timed out",
+        "deadline exceeded",
+        "connection refused",
+        "no such host",
+    ]
+    .iter()
+    .any(|s| combined.contains(s))
+    {
+        return crate::Fail::new("AGY_NETWORK", "网络连接失败，请稍后刷新。");
+    }
     if combined.contains("not signed in")
         || combined.contains("sign in")
         || combined.contains("invalid_token")
@@ -774,6 +816,12 @@ mod tests {
         assert_eq!(agy_login_answer("line1\nline2"), None);
     }
 
+    #[test]
+    fn parses_multiline_usage_after_warning() {
+        let result=parse_usage_json("warning\r\n{\r\n\"data\":{\"groups\":[{\"buckets\":[{\"id\":\"x\",\"remainingFraction\":\"0.25\"}]}]}}\r\ndone",1).unwrap();
+        assert_eq!(result.buckets[0].used_percent, 75.);
+        assert!(parse_usage_json("warning\n{}", 1).is_none());
+    }
     #[test]
     fn parses_real_agy_usage_json() {
         let sample = r#"{"conversation_id":"","status":"SUCCESS","response":"Gemini Models","duration_seconds":0,"num_turns":0,"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.966,"reset_time":"2026-12-20T03:26:04Z"},{"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.896,"reset_time":"2026-12-13T19:41:43Z"},{"id":"disabled-pool","name":"Disabled","window":"weekly","remaining_fraction":1,"disabled":true}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":1},{"id":"3p-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.75}]}]}}}"#;

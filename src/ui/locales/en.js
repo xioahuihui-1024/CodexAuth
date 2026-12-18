@@ -1,5 +1,22 @@
 (function (root) {
   const messages = {
+    "批量重命名": "Batch rename",
+    "导出此账号": "Export this account",
+    "加密凭证": "Encrypted backup",
+    "起始编号": "Start at",
+    "重新编号": "Renumber",
+    "全选": "Select all",
+    "重置卡": "Reset cards",
+    "使用重置卡": "Use reset card",
+    "暂无可用重置卡": "No reset cards",
+    "周额度用尽后可用": "Available when weekly quota is exhausted",
+    "未获取，点击刷新": "Unknown, click to refresh",
+    "确认使用": "Confirm use",
+    "额度已恢复": "Quota restored",
+    "查询受限": "Rate limited",
+    "网络异常": "Network error",
+    "为 {0} 消耗 1 张重置卡？此操作无法撤销。": "Spend one reset card for {0}? This cannot be undone.",
+
     "雷达": "Radar",
     "浏览器": "Browser",
     "请在浏览器工作区完成授权": "Complete authorization in the browser workspace",

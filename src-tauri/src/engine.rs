@@ -344,6 +344,27 @@ impl Core {
                     _ => self.remove_or_reauth(id, op == "account:reauth", a[1] == true)?,
                 }
             }
+            "account:rename-batch" => {
+                if id == "gravity" {
+                    return self.gravity_auth(op, &a);
+                }
+                let changes = a[1]
+                    .as_object()
+                    .ok_or("缺少名称")?
+                    .iter()
+                    .map(|(key, v)| Ok((self.store.pos(key)?, v.clone())))
+                    .collect::<Result<Vec<_>>>()?;
+                self.store.edit(|idx| {
+                    for (i, name) in changes {
+                        idx["accounts"][i]["displayName"] = name;
+                        idx["accounts"][i]["updatedAt"] = now();
+                    }
+                    Ok(())
+                })?;
+            }
+            "account:use-card" => {
+                self.manual_reset(id, a[1].as_i64().ok_or("请选择重置周期")?)?;
+            }
             "account:update" => {
                 let i = self.store.pos(id)?;
                 let name = text(&a[1]["displayName"]).trim();

@@ -76,7 +76,15 @@ export function createGravityShared() {
         details.hidden = !expanded;
         const quota = geminiQuota(account.usage);
         preview.update(quota);
-        if (expanded) renderGeminiDetails(details, quota);
+        if (expanded) {
+          renderGeminiDetails(details, quota);
+          if (!account.usage || account.usageError) {
+            const retry = node("button","ghost-btn");
+            retry.textContent = t("刷新额度");
+            retry.onclick = () => quotaView.refreshAccountUsage(account,retry);
+            details.append(retry);
+          }
+        }
 
         switchBtn.hidden = Boolean(account.isActive);
         if (!switchBtn.hasAttribute("aria-busy")) {
@@ -390,6 +398,11 @@ export function createGravityShared() {
         await quotaView.refreshAccountUsage(account, trigger);
       }
       paint();
+    };
+    el("AuthMenuExport").onclick = () => {
+      closeMenu(el("AuthMenu"));
+      const account = snapshot?.accounts?.find(a => a.id === selectedId);
+      if (account) window.dispatchEvent(new CustomEvent("gravity-export-one",{detail:account}));
     };
     el("AuthMenuRename").onclick = () => {
       closeMenu(el("AuthMenu"));
