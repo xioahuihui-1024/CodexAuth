@@ -1,5 +1,6 @@
 (function (root) {
   const messages = {
+    "Google 登录链接":"Google sign-in link",
     "仅在自己的浏览器中使用此链接。验证后请刷新额度。":"Use this link only in your own browser. Refresh quota after verification.",
     "验证链接":"Verification link",
     "默认浏览器打开":"Open in browser",

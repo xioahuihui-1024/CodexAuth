@@ -1235,6 +1235,17 @@ async function run() {
     await click("#gravityDialogStartLoginBtn");
     await page.waitForSelector("#gravityLoginPanel:not([hidden])");
     await capture("antigravity-paste-login");
+    const loginLink = await page.inputValue("#gravityLoginUrl");
+    assert.match(loginLink,/^https:\/\/accounts\.google\.com\//);
+    await evaluate("window.originalWrite = navigator.clipboard.writeText; navigator.clipboard.writeText=async value=>window.mockLoginCopy=value");
+    const opened = await evaluate("panelFixture.calls.filter(c=>c[0]==='gravity-auth-login-open').length");
+    await click("#gravityLoginCopyUrlBtn");
+    assert.equal(await evaluate("window.mockLoginCopy"),loginLink);
+    assert.equal(await evaluate("panelFixture.calls.filter(c=>c[0]==='gravity-auth-login-open').length"),opened);
+    await evaluate("navigator.clipboard.writeText=async()=>{throw Error('denied')}");
+    await click("#gravityLoginCopyUrlBtn");
+    assert.equal(await evaluate("document.querySelector('#gravityLoginUrl').selectionEnd"),loginLink.length);
+    await evaluate("navigator.clipboard.writeText=window.originalWrite");
     await click("#gravityLoginOpenBtn");
     assert.deepEqual(await evaluate("panelFixture.calls.at(-1)"), ["gravity-auth-login-open"]);
     await page.fill("#gravityLoginCodeInput", "4/0AeanS0MockAuthCode");

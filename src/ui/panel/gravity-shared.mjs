@@ -195,7 +195,11 @@ export function createGravityShared() {
     const panel = el("LoginPanel");
     const state = login?.state || "idle";
     const flowId = login?.flowId || 0;
-    if (state !== "waiting") el("LoginCodeInput").value = "";
+    const link = state === "waiting" ? login.url || "" : "";
+    const field = el("LoginUrl");
+    if (field.value !== link) field.value = link;
+    el("LoginHelper").hidden = !link;
+    if (state !== "waiting" || flowId !== lastLoginFlowId) el("LoginCodeInput").value = "";
 
     if (state === "done" && flowId && flowId !== lastNotifiedDoneFlow) {
       lastNotifiedDoneFlow = flowId;
@@ -217,7 +221,6 @@ export function createGravityShared() {
 
     const showForm = state === "waiting" || state === "verifying";
     el("LoginForm").hidden = !showForm;
-    el("LoginHelper").hidden = !(state === "waiting" && login.url);
     const input = el("LoginCodeInput");
     const submitBtn = el("LoginSubmitBtn");
     const verifying = state === "verifying";
@@ -434,6 +437,7 @@ export function createGravityShared() {
       });
       paint();
     };
+    el("LoginUrl").onclick = () => el("LoginUrl").select();
     el("LoginOpenBtn").onclick = () => api.gravityAuthLoginOpen().catch(e => showToast(e.message));
     el("LoginCopyUrlBtn").onclick = async () => {
       const url = snapshot?.login?.url;
@@ -442,7 +446,11 @@ export function createGravityShared() {
         await navigator.clipboard.writeText(url);
         showToast(t("已复制 Google 登录链接"));
       } catch {
-        showToast(t("复制失败，请点击「打开登录页」"));
+        const field = el("LoginUrl");
+        if (field.value !== url) return;
+        field.focus();
+        field.select();
+        showToast(t("已选中链接，请手动复制。"));
       }
     };
 
