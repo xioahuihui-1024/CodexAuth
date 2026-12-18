@@ -1112,10 +1112,16 @@ async function run() {
       [x,i < 7 ? y : y-Number(filterHeight),w,h]));
     assert.deepEqual(await page.locator("#gravitySharedList .account-card:first-child .account-quota-preview strong").allTextContents(), ["剩余 90%", "剩余 97%"]);
     await capture("capyswitch-antigravity");
-    await evaluate("window.previousUsage=codexAuth.gravityAuthUsage; codexAuth.gravityAuthUsage=async (...args)=>{window.verifyArgs=args;return {verificationOpened:true}}; panelFixture.gravityAuth.accounts[1].usageError='verify'; panelFixture.notify({scope:'gravity'})");
+    await evaluate("window.openedVerify=0; codexAuth.openGravityVerification=async()=>window.openedVerify++; window.previousCopy=navigator.clipboard.writeText; navigator.clipboard.writeText=async s=>window.copiedVerify=s; window.previousUsage=codexAuth.gravityAuthUsage; codexAuth.gravityAuthUsage=async (...args)=>{window.verifyArgs=args;return {verificationUrl:'https://accounts.google.com/v3/signin/test'}}; panelFixture.gravityAuth.accounts[1].usageError='verify'; panelFixture.notify({scope:'gravity'})");
     await page.getByRole("button",{name:"去验证",exact:true}).click({timeout:4000});
     assert.deepEqual(await evaluate("window.verifyArgs"),await evaluate("[panelFixture.gravityAuth.accounts[1].id,true]"));
-    await evaluate("codexAuth.gravityAuthUsage=window.previousUsage; delete panelFixture.gravityAuth.accounts[1].usageError; panelFixture.notify({scope:'gravity'})");
+    await page.getByRole("button",{name:"复制验证链接"}).click({timeout:3000});
+    assert.equal(await evaluate("window.copiedVerify"),"https://accounts.google.com/v3/signin/test");
+    assert.equal(await evaluate("window.openedVerify"),0);
+    await page.getByRole("button",{name:"去验证",exact:true}).click({timeout:4000});
+    await page.getByRole("button",{name:"默认浏览器打开"}).click({timeout:3000});
+    assert.equal(await evaluate("window.openedVerify"),1);
+    await evaluate("navigator.clipboard.writeText=window.previousCopy;codexAuth.gravityAuthUsage=window.previousUsage; delete panelFixture.gravityAuth.accounts[1].usageError; panelFixture.notify({scope:'gravity'})");
     await settle();
     for (const scope of ["gravity", "codex", "all"]) {
       await click("#gravityTransferBtn");

@@ -1615,8 +1615,7 @@ impl Core {
             self.record_gravity_usage(id.as_deref(), &fingerprint, active, &res)?;
             if verify {
                 if let Some(url) = res.verification.filter(|u| cli::verification_url(u)) {
-                    self.dialog("open", json!([url]))?;
-                    return Ok(json!({"verificationOpened":true}));
+                    return Ok(json!({"verificationUrl":url}));
                 }
             }
             Ok(json!({"usage":res.usage?,"accountId":id}))

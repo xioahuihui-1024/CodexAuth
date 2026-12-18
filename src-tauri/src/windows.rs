@@ -393,22 +393,20 @@ pub fn widget(w: &Window, op: &str, a: &V) -> Result<V> {
             anchor(w)?;
         }
         "window:resize-widget-start" if cfg!(windows) && !pinned => {
-            let c = w.cursor_position()?;
             let p = w.outer_position()?;
             let size = w.outer_size()?;
-            shell.resize.lock().unwrap().replace((
-                a[0].as_str().unwrap_or("").to_owned(),
-                c,
-                p,
-                size,
-            ));
+            shell
+                .resize
+                .lock()
+                .unwrap()
+                .replace((a[0].as_str().unwrap_or("").to_owned(), p, size));
         }
         "window:resize-widget-update" if cfg!(windows) && !pinned => {
             let start = shell.resize.lock().unwrap().clone();
-            if let Some((dir, c, p, size)) = start {
+            if let Some((dir, p, size)) = start {
                 let s = w.scale_factor()?;
-                let now = w.cursor_position()?;
-                let (dx, dy) = ((now.x - c.x) as i32, (now.y - c.y) as i32);
+                let dx = a[0].as_i64().ok_or("缺少横向位移")? as i32;
+                let dy = a[1].as_i64().ok_or("缺少纵向位移")? as i32;
                 let (wide, high) = (size.width as i32, size.height as i32);
                 let width = (wide
                     + if dir.contains('w') {

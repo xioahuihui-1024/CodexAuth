@@ -7,6 +7,56 @@ import { formatDate, showToast, withAction } from "./feedback.mjs";
 
 const el = suffix => document.getElementById("gravity" + suffix);
 
+function showVerification(account,url) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "confirm-dialog";
+  const form = document.createElement("form");
+  form.method = "dialog";
+  const title = node("h3");
+  title.id = "verifyTitle";
+  title.textContent = t("需要 Google 验证");
+  dialog.setAttribute("aria-labelledby",title.id);
+  const accountName = node("p");
+  accountName.textContent = account.email || account.displayName;
+  const hint = node("p");
+  hint.textContent = t("仅在自己的浏览器中使用此链接。验证后请刷新额度。");
+  const field = node("input","dialog-input");
+  field.readOnly = true;
+  field.value = url;
+  field.setAttribute("aria-label",t("验证链接"));
+  field.onclick = () => field.select();
+  const controls = node("div","dialog-actions");
+  const cancel = node("button","ghost-btn");
+  cancel.textContent = t("取消");
+  const open = node("button","ghost-btn");
+  open.type = "button";
+  open.textContent = t("默认浏览器打开");
+  open.onclick = async () => {
+    try { await api.openGravityVerification(url); dialog.close(); }
+    catch { hint.textContent = t("无法打开浏览器，请复制链接。"); }
+  };
+  const copy = node("button","primary-btn");
+  copy.type = "button";
+  copy.textContent = t("复制验证链接");
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      dialog.close();
+      showToast(t("链接已复制，验证后请刷新额度"));
+    } catch {
+      field.focus();
+      field.select();
+      hint.textContent = t("已选中链接，请手动复制。");
+    }
+  };
+  controls.append(cancel,open,copy);
+  form.append(title,accountName,hint,field,controls);
+  dialog.append(form);
+  dialog.onclose = () => { field.value=""; dialog.remove(); };
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 export function createGravityShared() {
   const quotaView = createGravityUsage(refresh);
   let snapshot = null;
@@ -93,7 +143,8 @@ export function createGravityShared() {
           switchBtn.onclick = () => withAction(switchBtn,t("查询中…"),async () => {
             try {
               const result = await api.gravityAuthUsage(id,true);
-              showToast(result?.verificationOpened ? t("请在浏览器验证对应 Google 账号，然后刷新额度") : t("Antigravity 额度已刷新"));
+              if (result?.verificationUrl) showVerification(account,result.verificationUrl);
+              else showToast(t("Antigravity 额度已刷新"));
             } finally { await refresh(); }
           }).then(() => { if (snapshot) updateCards(snapshot.accounts); });
         } else {

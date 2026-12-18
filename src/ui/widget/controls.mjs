@@ -92,7 +92,7 @@ export function resetRestartConfirm() {
 function flushResize() {
   resizeFrame = null;
   if (!resizeDrag) return;
-  api.updateWidgetResize?.().catch(() => {});
+  api.updateWidgetResize?.(resizeDrag.dx, resizeDrag.dy).catch(() => {});
 }
 
 function queueResize() {
@@ -107,6 +107,8 @@ function wireResizeHandles() {
       handle.setPointerCapture(event.pointerId);
       resizeDrag = {
         edge: handle.dataset.resizeEdge,
+        startX: event.screenX, startY: event.screenY,
+        scale: window.devicePixelRatio, dx: 0, dy: 0,
         pointerId: event.pointerId,
       };
       api.startWidgetResize?.(resizeDrag.edge).catch(() => {});
@@ -117,6 +119,9 @@ function wireResizeHandles() {
   window.addEventListener("pointermove", (event) => {
     if (!resizeDrag || event.pointerId !== resizeDrag.pointerId) return;
     event.preventDefault();
+    // Use captured screen coordinates, even when the OS denies global cursor access.
+    resizeDrag.dx = Math.round((event.screenX - resizeDrag.startX) * resizeDrag.scale);
+    resizeDrag.dy = Math.round((event.screenY - resizeDrag.startY) * resizeDrag.scale);
     queueResize();
   });
 
