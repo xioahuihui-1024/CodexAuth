@@ -11,6 +11,8 @@ async function test() {
     window.__TAURI_INTERNALS__={invoke:async (_, {op,args})=>{
       if(op!=="workspace:action") throw Error("Unexpected command");
       const [action,id,profileMap]=args;
+      if(action==="credential-code")return {code:"012345",remaining:29};
+      if(action==="profile-summary")return [{email:"first@example.com",plan:"plus",until:new Date(Date.now()+864000000).toISOString()}];
       if(action==="credentials-list"){
         return {credentials:[
           {email:"first@example.com",password:"stored-pass-1",totpSecret:"JBSWY3DPEHPK3PXP"},
@@ -26,6 +28,11 @@ async function test() {
         recipe={active:true,outcome:"running",total:3,completed:0,success:0,failed:0,current:{email:"first@example.com",message:"正在打开登录页面…"},message:"准备自动登录…",results:[],desktop,totp:{code:"123456",remaining:17}};
         return recipe;
       }
+      if(action==="external-login"){window.openedBrowser=id;return null;}
+      if(action==="recipe-reopen"){
+        window.reopened=id;
+        return null;
+      }
       if(action==="phone-choice"){
         window.__choices.push([id,profileMap]);
         return recipe;
@@ -39,6 +46,7 @@ async function test() {
         }
         window.__choices ||= [];
         if(window.__choices.length<2)return {...recipe,phoneChoice:{id:"choice"+window.__choices.length,seconds:15}};
+        if(!window.reopened){recipeTicks=2;return {...recipe,manualAuthorization:"request1"};}
         if(recipeTicks<3) return recipe;
         if(recipeTicks===3) return {...recipe,completed:1,success:1,current:{email:"second@example.com",message:"正在核验账户…"}};
         if(recipeTicks===4) return {...recipe,completed:2,success:1,failed:1,current:{email:"third@example.com",message:"正在打开专属浏览器环境…"},
@@ -69,7 +77,11 @@ async function test() {
         auth=true;
         return {state:"starting"};
       }
-      if(action==="auth-status") return auth==="done"?{state:"done"}:{state:"waiting",};
+      if(action==="auth-status"){
+        if(window.statusFailure)throw Error("temporary");
+        if(window.expired)return {state:"expired"};
+        return auth==="done"?{state:"done"}:{state:"waiting",seconds:241};
+      }
       if(action==="cancel-auth"){auth=false;return {state:"cancelled"};}
       if(action==="navigate") address=id;
       if(action==="open") {
@@ -124,6 +136,19 @@ async function test() {
     await page.click("#authorize");
     assert.match(await page.textContent("#progress"),/确认授权/);
     assert.equal(await page.evaluate(()=>document.querySelector("#list").inert),true);
+    assert.match(await page.textContent("#progress"),/241/);
+    await page.click("#externalLogin");
+    assert.equal(await page.evaluate(()=>window.openedBrowser),await page.evaluate(()=>JSON.parse(localStorage.getItem("capy.browser.v1")).find(p=>p.name===document.getElementById("current").textContent).id));
+    await page.evaluate(()=>{window.statusFailure=true;});
+    await page.waitForFunction(()=>document.getElementById("progress").textContent.includes("重试"));
+    assert.ok(await page.isVisible("#verification"));
+    await page.evaluate(()=>{window.statusFailure=false;});
+    await page.waitForFunction(()=>document.getElementById("progress").textContent.includes("确认授权"));
+    await page.evaluate(()=>{window.expired=true;});
+    await page.waitForSelector("#verification",{state:"hidden"});
+    assert.match(await page.innerText("#notice"),/超时.*页面已保留/);
+    await page.evaluate(()=>{window.expired=false;});
+    await page.click("#authorize");
     await page.click("#stop");
     assert.equal(await page.locator("#verification").isVisible(),false);
     await page.click("#authorize");
@@ -133,14 +158,27 @@ async function test() {
     assert.equal(await page.locator("#verification").isVisible(),false);
     assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(localStorage)),/TEST-ONLY|not-valid|售后群/);
 
+    await page.click("#vault");
+    await page.waitForSelector(".credential-entry");
+    assert.equal(await page.isVisible("#recipeInput"),false);
+    assert.equal(await page.locator(".credential-entry[open]").count(),0);
+    await page.fill("#vaultSearch","SECOND@");
+    assert.equal(await page.locator(".credential-entry:visible").count(),1);
+    await page.fill("#vaultSearch","missing");
+    assert.equal(await page.isVisible("#vaultEmpty"),true);
+    await page.click("#recipeDismiss");
+    assert.equal(await page.locator(".credential-entry").count(),0);
     // The single batch-import entry creates one profile per account and runs the recipe.
     await page.click("#batch");
     await page.waitForSelector("#recipePage",{state:"visible"});
     assert.equal(await page.locator("#recipeSetup").isVisible(),true);
-    await page.click("#credentialPanel summary");
+    await page.click("#credentialPanel > summary");
     await page.waitForSelector(".credential-entry");
     await page.locator(".credential-entry summary").first().click();
-    await page.locator(".credential-entry summary").nth(1).click();
+    await page.locator(".credential-entry > summary").nth(1).click();
+    assert.equal(await page.locator(".credential-entry code:visible").count(),0);
+    for(const label of await page.locator(".credential-entry details > summary").all())await label.click();
+    await page.waitForFunction(()=>document.querySelector(".current-otp")?.textContent.includes("012345"));
     const savedCredentialView=await page.innerText("#credentialList");
     for(const text of ["first@example.com","second@example.com","stored-pass-1","stored-pass-2","JBSWY3DPEHPK3PXP"]) assert.ok(savedCredentialView.includes(text),text);
     await page.fill("#recipeInput","INVALID");
@@ -157,10 +195,17 @@ async function test() {
     assert.match(await page.innerText("#recipeProgress"),/first@example\.com/);
     assert.match(await page.innerText("#recipeProgress"),/2FA 验证码：123456/);
     await page.waitForSelector("#phoneChoice");
-    assert.match(await page.innerText("#phoneSkip"),/15/);
+    assert.equal(await page.innerText("#phoneSkip"),"跳过（15 秒）");
+    assert.equal(await page.innerText("#phoneContinue"),"继续登录");
+    assert.equal(await page.innerText("#phoneRetry"),"重新检查");
     await page.click("#phoneRetry");
     await page.click("#phoneContinue");
     assert.deepEqual(await page.evaluate(()=>window.__choices),[["choice0","retry"],["choice1","continue"]]);
+    assert.equal(await page.innerText("#recipeStop"),"停止自动任务");
+    await page.click("#externalManual");
+    assert.equal(await page.evaluate(()=>window.openedBrowser),"request1");
+    await page.click("#reopenAuth");
+    assert.equal(await page.evaluate(()=>window.reopened),"request1");
     assert.equal(await page.locator(".avatar img[src*='provider-codex']").count(),0);
     await page.waitForFunction(()=>{
       const failed=document.querySelector("#recipeFailed");

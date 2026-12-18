@@ -5,6 +5,7 @@
     calendar: { month: "numeric", day: "numeric" },
     stamp: { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" },
     expiry: { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" },
+    planDate: { year: "numeric", month: "2-digit", day: "2-digit" },
     shortDate: { month: "2-digit", day: "2-digit" },
   };
   const formatters = new Map();
@@ -194,7 +195,7 @@
     return `${label} · ${formatSnapshotTime(reset.checkedAt)}`;
   }
 
-  function subscriptionDisplay(subscription, now = Date.now()) {
+  function subscriptionDisplay(subscription, now = Date.now(), includeYear = false) {
     const until = typeof subscription?.activeUntil === "string" ? Date.parse(subscription.activeUntil) : NaN;
     if (!Number.isFinite(until)) return { label: t("到期 未知"), title: t("暂无到期日期") };
     const date = new Date(until);
@@ -203,7 +204,7 @@
     let title = t("到期 {0}", fullDate);
     if (Number.isFinite(checkedAt)) title += t("\n更新 {0}", new Date(checkedAt).toLocaleDateString(window.CodexI18n.locale()));
     title += t("\n不代表自动扣费日。");
-    const label = t("到期 {0}", formatDateTime(date, "shortDate"));
+    const label = t("到期 {0}", formatDateTime(date, includeYear ? "planDate" : "shortDate"));
     if (until <= now) return { label: t("{0} · 待更新", label), title: t("{0}\n日期已过，待更新。", title) };
     return {
       label,

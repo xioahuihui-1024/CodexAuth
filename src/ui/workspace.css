@@ -79,6 +79,8 @@ p,.hint { font-size:14px; line-height:1.85; color:#53677b; margin:0 auto 24px }
 #recipeFailed { color:#ffc1b5; font-size:11px; line-height:1.55; overflow-wrap:anywhere }
 #recipeFailed p { margin:2px 0 0 }
 #recipeStop { background:#ffffff17 }
+#reopenAuth { width:100%; background:#8ce9d4; color:#103e37 }
+#reopenHint { margin-top:5px; color:#c0dbe1; line-height:1.5 }
 body:has(#verification:not([hidden])) aside { gap:6px; overflow:auto }
 body:has(#verification:not([hidden])) :is(#find,#archives,#batch,footer) { display:none }
 body:has(#recipeStatus:not([hidden])) aside { gap:6px; overflow:auto }
@@ -152,3 +154,20 @@ footer { display:flex; align-items:center; justify-content:space-between; paddin
 .profile-tile b { font-size:13px; font-weight:600 }
 .profile-tile small { font-size:12px; color:#63758a }
 .profile-tile em { font:600 11px "Segoe UI","Microsoft YaHei UI",sans-serif; color:#087768 }
+
+#vault { color:#b0efdf; background:#1f3945; padding:5px 8px; font-size:12px; border:1px solid #3a6167 }
+#vault:hover { background:#2a4955 }
+body:has(#recipeStatus:not([hidden])) #vault, body:has(#verification:not([hidden])) #vault { display:none }
+#externalLogin,#externalManual { width:100%; color:#123c34; background:#98e9d8 }
+#externalManual { margin-top:10px }
+#externalMsg:empty,#manualMsg:empty { display:none }
+#vaultSearch { color:#163c4b; border:1px solid #cfdae3; margin:10px 0 2px; background:#f8fafb }
+#vaultSearch::placeholder { color:#657887 }
+#recipeSetup.vault-only > :not(#credentialPanel):not(.row), #recipeSetup.vault-only #recipeRun { display:none }
+#recipeSetup.vault-only #credentialList { max-height:calc(100vh - 330px); min-height:60px }
+#recipeSetup.vault-only .row { margin-top:0 }
+#credentialList .credential-entry p { margin-top:6px }
+
+.entry small.profile-summary { display:block; font-size:10.5px; line-height:1.25; font-variant-numeric:tabular-nums }
+.entry .avatar,.entry .avatar img { border-radius:50% }
+.current-otp { display:block; margin:8px 0; border-radius:8px; padding:8px 12px; background:#dcf7ee; color:#075a4c; font:600 16px/1.5 Consolas,monospace }

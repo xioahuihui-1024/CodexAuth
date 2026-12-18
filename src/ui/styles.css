@@ -1546,7 +1546,18 @@ html:lang(en) #mobileOpen span[lang="zh"],html:not(:lang(en)) #mobileOpen span[l
 #accountList.dense-list { gap:5px; }
 #accountList.dense-list .account-card { padding:8px 12px; border-radius:10px; }
 #accountList.dense-list .account-meta { min-height:0; display:flex; gap:10px; }
-.dense-list .account-meta span:last-child { flex:none; }
+#accountList:not(.dense-list) .account-meta { grid-template-columns:auto minmax(0,1fr); column-gap:8px }
+#accountList:not(.dense-list) .account-meta span:first-child { grid-column:1/-1 }
+#accountList .account-meta span:first-child { min-width:0; flex:0 1 auto }
+#accountList .account-meta .account-expiry { flex:none; color:#25675f; font-variant-numeric:tabular-nums }
+#accountList .account-meta .account-expiry.past { color:#a0550d }
+#accountList .account-meta span:last-child { min-width:0; flex:0 1 auto }
+#accountList .account-meta .account-expiry + span:empty { display:none }
+#accountList .account-expiry-detail { font-weight:550 }
+@media (max-width:980px) {
+  #accountList.dense-list .account-meta { flex-wrap:wrap; row-gap:2px }
+  #accountList .account-meta span:last-child { max-width:100% }
+}
 .dense-list .quota-gauge { row-gap:3px; }
 .dense-list .quota-track { height:4px; }
 @media(max-width:720px) {
@@ -1725,3 +1736,10 @@ html:lang(en) #mobileOpen span[lang="zh"],html:not(:lang(en)) #mobileOpen span[l
 .plan-badge[data-status=disabled] { background:#edf0f4; color:#576579 }
 #toggleDisabledBtn:disabled { opacity:.5; cursor:default }
 #accountMenu button[hidden] { display:none }
+
+#accountList .identity-icon { display:grid; place-items:center; flex:none; width:21px; height:21px; background:#d8eeed; color:#105955; border-radius:50%; font:700 11px/1 system-ui; overflow:hidden }
+.identity-icon img { width:100%; height:100%; object-fit:cover }
+#accountList .account-card:is([data-availability=blocked],[data-availability=reauth]) { background:linear-gradient(90deg,#fff0ed,transparent 70%); box-shadow:inset 3px 0 #c83746 }
+#accountList .account-card[data-availability=disabled] { background:#eff1f5; box-shadow:inset 3px 0 #818997 }
+#accountList .plan-badge[data-status=blocked] { color:white; background:#b82538; font-weight:650 }
+#accountList .account-card[data-availability=blocked] .account-action.primary { color:#635c61; background:transparent; border-color:#dad5d8 }

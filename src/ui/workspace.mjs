@@ -3,6 +3,7 @@ const english = localStorage.getItem("codexauth.language") === "en";
 document.documentElement.lang = english ? "en" : "zh-CN";
 const l = (zh,en) => english ? en : zh;
 const strings = {
+  vault:l("账号资料 · 密码与 2FA","Account · Password & 2FA"),external:l("用系统浏览器登录","Use default browser"),
   add:l("新建环境","New profile"), profiles:l("浏览器环境","Profiles"),
   alias:l("环境名称","Profile name"), cancel:l("取消","Cancel"), pause:l("全部休眠","Sleep all"),
   title:l("每个账号，一个独立环境","A separate space for each account"),
@@ -52,6 +53,36 @@ function button(label, cls, fn) {
   return b;
 }
 const validAvatar=value=>typeof value==="string" && value.length<=16384 && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(value);
+let summaries=new Map();
+async function refreshSummaries(){
+  try {
+    const accounts=await invoke("profile-summary");
+    if(!Array.isArray(accounts))return;
+    const next=new Map();
+    for(const a of accounts){
+      const email=a.email?.toLowerCase();
+      if(!email)continue;
+      next.set(email,next.has(email)?null:a);
+    }
+    summaries=next;
+    renderList();
+  } catch { /* A standalone browser profile needs no saved Codex login. */ }
+}
+function describeProfile(p){
+  const a=summaries.get(p.name.toLowerCase());
+  if(!a)return "";
+  const days=Math.ceil((Date.parse(a.until)-Date.now())/86400000);
+  const expiry=!Number.isFinite(days)?l("到期未知","Expiry unknown"):days<=0?l("到期待核实","Check expiry"):l("剩 "+days+" 天",days+"d left");
+  return [a.plan?.toUpperCase()||l("套餐未知","Unknown plan"),a.disabled?l("已禁用","Disabled"):a.reauth?l("需重登","Sign in"):expiry].join(" · ");
+}
+function syncIdentity(id,value){
+  const p=profiles.find(item=>item.id===id);
+  if(!p || typeof value?.email!=="string" || value.email.toLowerCase()!==p.name.toLowerCase())return;
+  const fullName=typeof value.name==="string"?value.name.trim().slice(0,80):"";
+  const avatar=validAvatar(value.avatar)?value.avatar:null;
+  if(p.fullName===fullName && p.avatar===avatar)return;
+  if(save(profiles.map(item=>item===p?{...p,fullName,avatar}:item)))renderList();
+}
 function cacheAvatar(id,avatar){
   if(!validAvatar(avatar))return;
   const profile=profiles.find(p=>p.id===id);
@@ -66,7 +97,7 @@ function renderList() {
   const list=by("list"), scroll=list.scrollTop;
   list.replaceChildren();
   const query=by("find").value.toLowerCase().trim();
-  const rows=profiles.filter(p=>!!p.archived===archived && p.name.toLowerCase().includes(query));
+  const rows=profiles.filter(p=>!!p.archived===archived && [p.name,p.fullName,describeProfile(p)].join(" ").toLowerCase().includes(query));
   const directory=profiles.filter(p=>!p.archived).length>=5 && !archived;
   const aliases=new Map();
   for(const p of rows){
@@ -93,7 +124,7 @@ function renderList() {
     const icon=document.createElement("span"), desc=document.createElement("div");
     icon.className="avatar";
     const local=p.name.split("@")[0];
-    const initials=local.match(/\d{2}$/)?.[0] || Array.from(local).slice(0,2).join("").toUpperCase();
+    const initials=p.fullName?p.fullName.split(/\s+/).slice(0,2).map(s=>Array.from(s)[0]).join("").toUpperCase():local.match(/\d{2}$/)?.[0] || Array.from(local).slice(0,2).join("").toUpperCase();
     let hash=0;
     for(const c of p.id) hash=(Math.imul(31,hash)+c.charCodeAt(0))>>>0;
     icon.style.setProperty("--hue",String(hash%360));
@@ -111,9 +142,14 @@ function renderList() {
     name.textContent=directory && local && aliases.get(local.toLowerCase())===1 ? local : p.name;
     name.title=p.name;
     state.textContent=archived?l("点击恢复","Restore"):current?l("正在查看","Viewing"):active.live.includes(p.id)?l("后台打开","In background"):p.id===recent?l("最近使用","Recent"):l("未打开","Closed");
+    const summary=describeProfile(p);
+    if(summary && !archived){
+      state.textContent=summary;
+      state.className="profile-summary";
+    }
     row.classList.toggle("live",active.live.includes(p.id));
     row.classList.toggle("recent",!archived && p.id===recent);
-    open.title=p.name+" · "+state.textContent;
+    open.title=[p.fullName,p.name,state.textContent].filter(Boolean).join(" · ");
     open.setAttribute("aria-label",open.title);
     if(directory){
       const tile=button("","profile-tile",()=>command("open",p.id));
@@ -123,7 +159,7 @@ function renderList() {
       const title=document.createElement("b"), detail=document.createElement("small");
       const at=p.name.lastIndexOf("@");
       title.textContent=at>0?p.name.slice(0,at):p.name;
-      detail.textContent=at>0?p.name.slice(at):state.textContent;
+      detail.textContent=summary || (at>0?p.name.slice(at):state.textContent);
       info.append(title,detail);
       tile.append(icon.cloneNode(true),info);
       if(p.id===recent){
@@ -270,11 +306,14 @@ function renderState(data){
   for(const key of ["back","forward","reload","home","pause"])
     by(key).disabled=!data.id || data[key]===false || (!!authorizing && key!=="reload");
 }
-let authorizing=false, polling=false, stopping=false;
+let authorizing=false, polling=false, stopping=false, authAttempt=0;
 const invoke=(...args)=>window.__TAURI_INTERNALS__.invoke("bridge",{op:"workspace:action",args});
 function lockAuth(value){
+  authAttempt++;
   authorizing=value;
   by("verification").hidden=!value;
+  by("externalLogin").disabled=true;
+  by("externalMsg").textContent="";
   for(const id of ["list","add","editor","archives","find","batch"]) by(id).inert=value;
   renderState(active);
 }
@@ -292,19 +331,50 @@ async function stopAuth(message){
 async function pollAuth(){
   if(!authorizing || polling || stopping) return;
   polling=true;
+  const attempt=authAttempt;
   try {
     const result=await invoke("auth-status",active.id);
+    if(attempt!==authAttempt) return;
     if(!authorizing || stopping) return;
     if(result.state==="waiting"){
-      by("progress").textContent=l("在右侧核对账号并确认授权，完成后会自动添加。","Check your account and confirm on the right.");
+      if(!by("externalLogin").hasAttribute("aria-busy"))by("externalLogin").disabled=false;
+      const time=Number.isInteger(result.seconds)?l(" 剩余 "+result.seconds+" 秒"," "+result.seconds+"s left"):"";
+      by("progress").textContent=l("请在右侧手动完成手机号验证（如有）并确认授权。","Complete any phone verification and confirm on the right.")+time;
     }else if(result.state==="done"){
       await stopAuth(l("账号已保存，当前 Codex 登录未改变。","Saved. Active Codex account unchanged."));
+    }else if(result.state==="expired"){
+      await stopAuth(l("本次授权已超时。页面已保留，完成绑定后请重新点击「添加到 CapySwitch」。","Authorization expired. Finish linking on this page, then select Add to CapySwitch again."));
+    }else if(result.state==="cancelled" || result.state==="error"){
+      await stopAuth(result.state==="cancelled"?l("授权已取消，页面已保留。","Authorization cancelled. Page kept open."):l("官方登录未完成。页面已保留，完成验证后可重新发起授权。","Sign-in did not complete. Finish verification on this page and try again."));
     }else if(result.state!=="starting"){
-      await stopAuth(result.state==="cancelled"?l("授权已取消","Authorization cancelled"):l("授权未完成或已超时。","Authorization did not complete or timed out."));
+      throw Error("Unknown authorization status");
     }
-  }catch{ await stopAuth(l("授权页面无法打开。可返回账号页使用官方浏览器流程。","Could not open authorization. Use Accounts for browser sign-in.")); }
+  }catch{
+    if(attempt===authAttempt && authorizing && !stopping)
+      by("progress").textContent=l("暂时无法读取授权状态，正在重试。请保留右侧页面。","Retrying authorization status. Keep the page open.");
+  }
   finally {polling=false;}
 }
+function externalLogin(button, output, request){
+  button.onclick=async()=>{
+    const id=request();
+    if(!id || button.disabled)return;
+    button.disabled=true;
+    button.setAttribute("aria-busy","true");
+    output.textContent=l("正在打开系统浏览器…","Opening browser…");
+    try{
+      await invoke("external-login",id);
+      if(request()===id)output.textContent=l("请在系统浏览器核对邮箱并完成登录。此窗口保持打开。","Confirm the email and sign in in your browser. Keep this window open.");
+    }catch{
+      if(request()===id)output.textContent=l("无法打开，请检查默认浏览器或重新发起授权。","Check your default browser or restart authorization.");
+    }finally{
+      button.removeAttribute("aria-busy");
+      button.disabled=!request();
+    }
+  };
+}
+externalLogin(by("externalLogin"),by("externalMsg"),()=>authorizing&&!stopping?active.id:null);
+externalLogin(by("externalManual"),by("manualMsg"),()=>recipeBusy&&!recipeStopPending?recipeState?.manualAuthorization:null);
 by("authorize").onclick=async()=>{
   if(authorizing || !active.id || busy) return;
   by("notice").textContent="";
@@ -340,7 +410,7 @@ async function command(op,...args) {
     }
     renderState(data);
     if(op==="status" && data.id && data.host==="chatgpt.com" && !data.loading && !data.authorizing){
-      invoke("profile-avatar",data.id).then(value=>cacheAvatar(data.id,value)).catch(()=>{});
+      invoke("profile-avatar",data.id).then(value=>syncIdentity(data.id,value)).catch(()=>{});
     }
     if(data.authorizing && !authorizing && !stopping) lockAuth(true);
     if(authorizing) await pollAuth();
@@ -382,7 +452,7 @@ by("find").onkeydown=event=>{
   if(event.key==="Enter" && by("list").childElementCount===1)by("list").querySelector(".select")?.click();
 };
 by("archives").onclick=()=>{archived=!archived; by("find").value=""; by("editor").hidden=true; renderList();};
-const recipeLockIds=["list","archives","find","add","batch","authorize","address","pause","home","back","forward","reload"];
+const recipeLockIds=["list","archives","find","add","batch","vault","authorize","address","pause","home","back","forward","reload"];
 function setRecipeModalLock(locked){
   for(const id of recipeLockIds) by(id).inert=locked;
   by("editor").inert=locked;
@@ -416,9 +486,35 @@ function recipeProfilePlan(raw){
   const next=[...added,...profiles.map(profile=>touched.has(profile.name.trim().toLowerCase())?{...profile,archived:false}:profile)];
   return {previous,next,mapping};
 }
+let vaultRevision=0;
+const vaultSearch=by("vaultSearch");
+vaultSearch.placeholder=l("搜索邮箱","Search email");
+vaultSearch.setAttribute("aria-label",vaultSearch.placeholder);
+function filterVault(){
+  const query=vaultSearch.value.trim().toLowerCase();
+  const entries=by("credentialList").querySelectorAll(".credential-entry");
+  let count=0;
+  for(const entry of entries){
+    entry.hidden=!entry.querySelector("summary").textContent.toLowerCase().includes(query);
+    if(entry.hidden)entry.open=false;
+    else count++;
+  }
+  by("vaultEmpty").hidden=!entries.length || count>0;
+  by("vaultEmpty").textContent=l("没有匹配的已保存凭据。仅通过官方授权添加的账号不会自动保存密码。","No matching saved login. Browser authorization alone does not save a password.");
+}
+vaultSearch.oninput=filterVault;
+function clearVault(){
+  vaultRevision++;
+  by("credentialPanel").open=false;
+  by("credentialList").replaceChildren();
+  vaultSearch.value="";
+  by("vaultEmpty").hidden=true;
+}
 async function loadSavedCredentials(){
+  const revision=++vaultRevision;
   const host=by("credentialList");
   const data=await invoke("credentials-list");
+  if(revision!==vaultRevision || !by("credentialPanel").open)return;
   host.replaceChildren();
   const rows=Array.isArray(data.credentials)?data.credentials:[];
   if(!rows.length){
@@ -432,8 +528,15 @@ async function loadSavedCredentials(){
     const entry=document.createElement("details");
     entry.className="credential-entry";
     const summary=document.createElement("summary");
-    summary.textContent=row.email||"";
+    const profile=profiles.find(p=>p.name.toLowerCase()===row.email?.toLowerCase());
+    summary.textContent=[row.email,profile?.fullName,profile && describeProfile(profile)].filter(Boolean).join(" · ");
     entry.append(summary);
+    const reveal=document.createElement("details");
+    const revealLabel=document.createElement("summary");
+    revealLabel.textContent=l("显示密码和密钥","Reveal password and secret");
+    reveal.append(revealLabel);
+    entry.append(reveal);
+    entry.addEventListener("toggle",()=>{if(!entry.open)reveal.open=false;});
     for(const [label,value] of [[l("密码","Password"),row.password],[l("TOTP 密钥","TOTP secret"),row.totpSecret]]){
       const line=document.createElement("p");
       const name=document.createElement("b");
@@ -441,13 +544,42 @@ async function loadSavedCredentials(){
       const code=document.createElement("code");
       code.textContent=value||l("未保存","Not saved");
       line.append(name,code);
-      entry.append(line);
+      reveal.append(line);
+    }
+    if(row.totpSecret){
+      const otp=document.createElement("output");
+      otp.className="current-otp";
+      summary.after(otp);
+      let timer, generation=0;
+      async function refresh(){
+        clearTimeout(timer);
+        const gen=++generation;
+        otp.textContent="";
+        if(!entry.open || !entry.isConnected || document.hidden)return;
+        try{
+          const result=await invoke("credential-code",row.email);
+          if(gen!==generation || !entry.open || !entry.isConnected)return;
+          if(!result?.code)throw Error();
+          const end=Date.now()+result.remaining*1000;
+          function tick(){
+            if(!entry.isConnected || !entry.open || document.hidden){otp.textContent="";return;}
+            const left=Math.ceil((end-Date.now())/1000);
+            if(left<=0){refresh();return;}
+            otp.textContent="2FA   "+result.code+"   ·   "+left+"s";
+            timer=setTimeout(tick,500);
+          }
+          tick();
+        }catch{otp.textContent=l("验证码不可用","Code unavailable");}
+      }
+      entry.addEventListener("toggle",refresh);
+      entry.refreshCode=refresh;
     }
     host.append(entry);
   }
+  filterVault();
 }
 by("credentialPanel").addEventListener("toggle",()=>{
-  if(!by("credentialPanel").open) return;
+  if(!by("credentialPanel").open){clearVault();return;}
   loadSavedCredentials().catch(()=>{
     by("credentialList").textContent=l("无法读取本机登录凭据。","Could not read saved sign-in credentials.");
   });
@@ -457,7 +589,7 @@ function updateRecipeInputHint(){
   by("recipeHint").textContent=count?l(`已输入 ${count} 行；开始时会检查格式。`,`${count} line(s) entered; the format is checked when you start.`):"";
 }
 by("recipeInput").oninput=updateRecipeInputHint;
-async function openRecipeSetup(){
+async function openRecipeSetup(vaultOnly=false){
   if(busy||recipeBusy||recipeStarting||authorizing)return;
   if(active.id){
     try{await invoke("cover");}
@@ -470,13 +602,15 @@ async function openRecipeSetup(){
   by("notice").textContent="";
   by("recipeInput").value="";
   by("recipeHint").textContent="";
-  if(by("credentialPanel").open) loadSavedCredentials().catch(()=>{});
+  by("recipeSetup").classList.toggle("vault-only",vaultOnly);
+  by("recipeDismiss").textContent=vaultOnly?l("返回","Back"):strings.cancel;
+  by("credentialPanel").open=vaultOnly;
   by("recipeRun").disabled=false;
   by("recipeReportMessage").textContent="";
   by("recipeDesktop").textContent="";
   by("recipeResults").replaceChildren();
   setRecipeModalLock(true);
-  by("recipeInput").focus();
+  (vaultOnly?vaultSearch:by("recipeInput")).focus();
 }
 function closeRecipeSetup(){
   if(recipeBusy||recipeStarting)return;
@@ -484,12 +618,26 @@ function closeRecipeSetup(){
   by("recipePage").hidden=true;
   by("recipeReport").hidden=true;
   by("recipeSetup").hidden=false;
-  if(by("credentialPanel").open) loadSavedCredentials().catch(()=>{});
+  clearVault();
   by("recipeHint").textContent="";
   if(active.id) invoke("uncover").catch(()=>{});
   by("welcome").hidden=!!active.id;
 }
-by("batch").onclick=openRecipeSetup;
+by("batch").onclick=()=>openRecipeSetup();
+by("vault").onclick=async()=>{
+  await openRecipeSetup(true);
+  const p=profiles.find(item=>item.id===active.id);
+  if(p?.name.includes("@") && by("credentialPanel").open){
+    vaultSearch.value=p.name;
+    filterVault();
+  }
+};
+document.addEventListener("visibilitychange",()=>{
+  for(const entry of by("credentialList").querySelectorAll("details[open]"))entry.refreshCode?.();
+  if(!document.hidden)refreshSummaries();
+});
+refreshSummaries();
+setInterval(()=>{if(!document.hidden && !recipeBusy)refreshSummaries();},60000);
 by("recipeDismiss").onclick=closeRecipeSetup;
 by("recipeRun").onclick=async()=>{
   if(recipeStarting||recipeBusy||busy)return;
@@ -498,6 +646,7 @@ by("recipeRun").onclick=async()=>{
     by("recipeHint").textContent=l("请先粘贴账号。","Paste at least one account first.");
     return;
   }
+  clearVault();
   recipeStarting=true;
   by("recipeRun").disabled=true;
   by("recipeHint").textContent=l("正在校验并准备自动任务…","Checking and preparing the automation…");
@@ -537,7 +686,7 @@ by("recipeRun").onclick=async()=>{
   renderRecipeState(state);
   scheduleRecipePoll(100);
 };
-by("phoneContinue").textContent=l("是，去官网绑定或授权","Yes, continue manually");
+by("phoneContinue").textContent=l("继续登录","Continue sign-in");
 by("phoneRetry").textContent=l("重新检查","Check again");
 let choosing=false;
 for(const [id,choice] of [["phoneSkip","skip"],["phoneContinue","continue"],["phoneRetry","retry"]]){
@@ -558,11 +707,35 @@ for(const [id,choice] of [["phoneSkip","skip"],["phoneContinue","continue"],["ph
     }
   };
 }
+const reopenTip=l("还在聊天首页？点上方按钮。","Use this if you still see ChatGPT home. Do not reopen while entering a code.");
+by("reopenAuth").textContent=l("重新打开 Codex 登录页","Reopen Codex sign-in");
+by("reopenAuth").onclick=async()=>{
+  const id=recipeState?.manualAuthorization;
+  if(!id || !recipeBusy || recipeStopPending || by("reopenAuth").disabled)return;
+  by("reopenAuth").disabled=true;
+  try{
+    await invoke("recipe-reopen",id);
+    by("reopenHint").textContent=l("正在重新打开官方登录页…","Reopening official sign-in…");
+  }catch{
+    by("reopenHint").textContent=l("未能重新打开，请检查授权是否已结束。","Could not reopen. Check whether the request ended.");
+  }finally{
+    setTimeout(()=>{
+      by("reopenAuth").disabled=false;
+      by("reopenHint").textContent=reopenTip;
+    },3000);
+  }
+};
 function renderRecipeState(state){
+  if(by("manualAuth").hidden && state.manualAuthorization){
+    by("manualMsg").textContent="";
+    by("externalManual").disabled=false;
+  }
+  by("manualAuth").hidden=!state.manualAuthorization || recipeStopPending;
+  if(!by("reopenAuth").disabled)by("reopenHint").textContent=reopenTip;
   cacheAvatar(state.profileId,state.avatar);
   const prompt=state.phoneChoice;
   by("phoneChoice").hidden=!prompt || choosing || recipeStopPending;
-  if(prompt)by("phoneSkip").textContent=l(`否，跳过（${prompt.seconds} 秒）`,`No, skip (${prompt.seconds}s)`);
+  if(prompt)by("phoneSkip").textContent=l(`跳过（${prompt.seconds} 秒）`,`Skip (${prompt.seconds}s)`);
   const cur=state.current||{};
   const code=state.totp&&state.totp.code?l(`\n2FA 验证码：${state.totp.code}（约 ${state.totp.remaining} 秒后刷新）`,`\n2FA code: ${state.totp.code} (refreshes in about ${state.totp.remaining}s)`):"";
   by("recipeProgress").textContent=(cur.email||l("正在准备自动任务…","Preparing automation…"))+"\n"+(cur.message||state.message||"")+code;
@@ -706,7 +879,7 @@ function closeRecipeReport(){
   by("recipePage").hidden=true;
   by("recipeReport").hidden=true;
   by("recipeSetup").hidden=false;
-  if(by("credentialPanel").open) loadSavedCredentials().catch(()=>{});
+  clearVault();
   by("recipeDesktop").textContent="";
   by("recipeResults").replaceChildren();
   active={live:[]};

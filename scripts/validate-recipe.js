@@ -93,7 +93,7 @@ async function test() {
           return route.fulfill({
             contentType: "application/json",
             body: JSON.stringify(loggedIn ? {
-              user: { id: "user-demo-1", email: sessionEmail, image: "https://chatgpt.com/avatar.svg" },
+              user: { id: "user-demo-1", name: "Test User", email: sessionEmail, image: "https://chatgpt.com/avatar.svg" },
               accessToken,
             } : { user: null }),
           });
@@ -168,6 +168,14 @@ async function test() {
     await page.waitForURL("**/home");
     const signedIn = await untilEvent(page, { ...login, afterPassword: true }, "logged_in");
     assert.ok(signedIn.avatar.startsWith("data:image/png;base64,"));
+    await page.evaluate(()=>document.body.insertAdjacentHTML("beforeend",'<button data-testid="accounts-profile-button"><span style="background:#d32222;color:white">TU</span></button>'));
+    await call(page,{mode:"avatar"});
+    await page.waitForFunction(()=>window.__capySwitchRecipe.profile?.avatar);
+    const profile = await call(page,{mode:"avatar"});
+    assert.equal(profile.email,sessionEmail);
+    assert.equal(profile.name,"Test User");
+    assert.match(profile.avatar,/^data:image\/png;base64,/);
+    assert.notEqual(profile.avatar,signedIn.avatar);
     const stored = await page.evaluate(() => ({
       email: localStorage.getItem("emailSeen"),
       password: localStorage.getItem("passwordSeen"),

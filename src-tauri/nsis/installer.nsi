@@ -206,6 +206,8 @@ Function .onInit
   ${GetOptions} $R0 "/UPDATE" $0
   ${IfNot} ${Errors}
     StrCpy $UpdateMode 1
+    ; Older signed clients pass /P instead of /S.
+    SetSilent silent
   ${EndIf}
   ${GetOptions} $R0 "/NS" $0
   ${IfNot} ${Errors}
@@ -309,6 +311,10 @@ Section Install
     Abort "$(SeparateFolder)"
   ${EndIf}
   SetOutPath "$INSTDIR"
+  ${If} $UpdateMode = 1
+    ; Let the previous instance finish shutting down before checking the file lock.
+    Sleep 2000
+  ${EndIf}
   ${If} $INSTDIR == $PreviousDir
     !insertmacro CheckIfAppIsRunning "$INSTDIR\${PREVIOUS}.exe" "${PREVIOUS}"
   ${EndIf}

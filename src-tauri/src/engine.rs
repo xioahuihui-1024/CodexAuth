@@ -278,6 +278,16 @@ impl Core {
                 return Ok(json!({"state":"starting"}));
             }
             #[cfg(windows)]
+            "workspace-oauth-browser" => {
+                if self.login.workspace.as_deref() != Some(id) {
+                    return Err("本次授权已结束。".into());
+                }
+                let url = self.login.link()?;
+                self.dialog("open", json!([url]))?;
+                self.login.expected_email = a[1].as_str().map(str::to_owned);
+                return Ok(V::Null);
+            }
+            #[cfg(windows)]
             "workspace-oauth-status" | "workspace-oauth-cancel" => {
                 if self.login.workspace.as_deref() != Some(id) {
                     return Ok(json!({"state":"cancelled"}));
@@ -444,7 +454,7 @@ impl Core {
         let upstream = data["upstreamNew"] == true;
         let newer = data["comparison"] == 1;
         if auto
-            && ((!newer && !upstream)
+            && (!newer
                 || !["main", "widget"]
                     .iter()
                     .any(|label| self.ui("visible", json!([label])).is_ok_and(|v| v == true)))
@@ -457,12 +467,6 @@ impl Core {
                 self.tr("发现定制版更新", "Custom update"),
                 text(&data["latestVersion"])
             )
-        } else if upstream {
-            self.tr(
-                "原作者已发布新版，等待合并",
-                "Upstream update awaiting merge",
-            )
-            .into()
         } else if ok {
             self.tr("定制版已是最新版本", "Custom build is up to date")
                 .into()
@@ -486,7 +490,7 @@ impl Core {
         if upstream || !auto {
             detail.push_str(&format!(
                 "\n{} {}",
-                self.tr("原作者版本（仅供跟踪）", "Upstream (tracking only)"),
+                self.tr("上游版本（不参与安装）", "Upstream (tracking only)"),
                 data["upstreamVersion"].as_str().unwrap_or("—")
             ));
         }
@@ -495,7 +499,7 @@ impl Core {
         }
         if newer && cfg!(windows) {
             detail.push_str(self.tr(
-                "\n自动下载并验证签名，安装后重启 CapySwitch。",
+                "\n保留浏览器和批量导入。验证签名后自动安装并重启。",
                 " \nDownloads and verifies the installer, then restarts CapySwitch.",
             ));
         }
@@ -578,7 +582,7 @@ fn run(
                         }
                         core.flush()?;
                         std::process::Command::new(&path)
-                            .args(["/P", "/UPDATE", "/R"])
+                            .args(["/S", "/UPDATE", "/R"])
                             .spawn()?;
                         let _ = path.keep();
                         Ok(())

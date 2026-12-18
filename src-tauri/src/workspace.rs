@@ -67,6 +67,20 @@ struct RecipeRun {
 }
 
 impl RecipeRun {
+    fn manual_authorization(&self) -> Option<&str> {
+        if self.active()
+            && !self.stop_requested
+            && self.phase == RecipePhase::Authorize
+            && self.manual_phone
+            && self.authorize_started
+            && Instant::now() < self.deadline
+        {
+            self.config_nonce.as_deref()
+        } else {
+            None
+        }
+    }
+
     fn active(&self) -> bool {
         self.outcome == "running"
     }
@@ -105,6 +119,7 @@ fn recipe_view(run: Option<&RecipeRun>) -> V {
         "totp": if run.manual_phone || run.phase == RecipePhase::PhoneChoice { None } else { totp },
         "avatar": &run.avatar,
         "profileId": &run.current_profile_id,
+        "manualAuthorization": run.manual_authorization(),
         "phoneChoice": (run.phase == RecipePhase::PhoneChoice && !run.stop_requested).then(|| json!({
             "id": &run.config_nonce,
             "seconds": run.deadline.saturating_duration_since(Instant::now()).as_millis().div_ceil(1000),
@@ -170,7 +185,9 @@ pub fn valid(a: &V) -> bool {
         Some("open" | "delete" | "authorize" | "cancel-auth" | "auth-status") => {
             args.len() == 2 && a[1].as_str().is_some_and(valid_profile_id)
         }
-        Some("profile-avatar") => args.len() == 2 && a[1].as_str().is_some_and(valid_profile_id),
+        Some("profile-avatar" | "recipe-reopen" | "external-login") => {
+            args.len() == 2 && a[1].as_str().is_some_and(valid_profile_id)
+        }
         Some("phone-choice") => {
             args.len() == 3
                 && a[1].as_str().is_some_and(valid_profile_id)
@@ -194,7 +211,17 @@ pub fn valid(a: &V) -> bool {
                         })
                 })
         }
-        Some("recipe-status" | "recipe-stop" | "credentials-list") => args.len() == 1,
+        Some("credential-code") => {
+            args.len() == 2
+                && a[1].as_str().is_some_and(|email| {
+                    email.len() <= 254
+                        && email.contains('@')
+                        && !email.contains(char::is_whitespace)
+                })
+        }
+        Some("recipe-status" | "recipe-stop" | "credentials-list" | "profile-summary") => {
+            args.len() == 1
+        }
         Some(
             "cover" | "uncover" | "home" | "back" | "forward" | "reload" | "resize" | "status"
             | "pause",
@@ -542,7 +569,8 @@ fn authorization_command(
             .request("workspace-oauth-cancel", json!([device.owner]));
         tab.authorization = None;
         tab.callback.replace(None);
-        let _ = tab.view.load_url(HOME);
+        // Releasing the OAuth owner must not navigate away from a form.
+        // The user can still return to ChatGPT with the Home button.
         return Ok((reply, owner));
     }
     Ok((
@@ -560,7 +588,68 @@ pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
         Some("recipe-stop") => return recipe_stop(),
         Some("profile-avatar") => {
             let result = recipe_eval(w, a[1].as_str().unwrap(), &json!({"mode":"avatar"})).await;
-            return Ok(result["avatar"].clone());
+            return Ok(
+                json!({"avatar":result["avatar"],"email":result["email"],"name":result["name"]}),
+            );
+        }
+        Some("external-login") => {
+            let reply = main_result(w, move |_| -> Result<Reply> {
+                let guard = recipe_lock();
+                TABS.with(|tabs| {
+                    let tabs = tabs.try_borrow().map_err(failed)?;
+                    let tab = tabs.last().ok_or("没有打开的环境。")?;
+                    let expected = if let Some(run) = guard.as_ref().filter(|r| r.active()) {
+                        if run.tab_id.as_deref() != Some(tab.id.as_str())
+                            || !run.manual_authorization().is_some_and(|id| a[1] == id)
+                        {
+                            return Err("当前任务不在手动授权阶段。".into());
+                        }
+                        Some(
+                            run.current
+                                .as_ref()
+                                .ok_or("当前任务已结束。")?
+                                .email
+                                .clone(),
+                        )
+                    } else {
+                        if a[1] != tab.id {
+                            return Err("浏览器环境已改变。".into());
+                        }
+                        None
+                    };
+                    let auth = tab.authorization.as_ref().ok_or("本次授权已结束。")?;
+                    Ok(auth
+                        .engine
+                        .request("workspace-oauth-browser", json!([auth.owner, expected])))
+                })
+            })
+            .await??;
+            return reply
+                .await
+                .map_err(failed)?
+                .map_err(|e| Fail::from(e.as_str()));
+        }
+        Some("recipe-reopen") => {
+            // Reuse the live request only. The renderer never supplies a login URL.
+            return main_result(w, move |_| -> Result<V> {
+                let guard = recipe_lock();
+                let run = guard
+                    .as_ref()
+                    .filter(|r| r.manual_authorization().is_some_and(|id| a[1] == id))
+                    .ok_or("本次授权已结束。")?;
+                TABS.with(|tabs| {
+                    let mut tabs = tabs.try_borrow_mut().map_err(failed)?;
+                    let auth = tabs
+                        .last_mut()
+                        .filter(|tab| run.tab_id.as_deref() == Some(tab.id.as_str()))
+                        .and_then(|tab| tab.authorization.as_mut())
+                        .ok_or("授权页不可用。")?;
+                    // The next status poll revalidates the owner, deadline and callback.
+                    auth.opened = false;
+                    Ok(V::Null)
+                })
+            })
+            .await?;
         }
         Some("phone-choice") => {
             let mut guard = recipe_lock();
@@ -574,6 +663,32 @@ pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
                 }
             }
             return Ok(recipe_view(guard.as_ref()));
+        }
+        Some("profile-summary") => {
+            let engine = w.state::<crate::engine::Engine>().inner().clone();
+            let saved = engine
+                .call("state:get", json!([true]))
+                .await
+                .map_err(|_| Fail::from("无法读取账号"))?;
+            return Ok(V::Array(saved["accounts"].as_array().into_iter().flatten().map(|a| json!({
+                "email":a["email"],"plan":a["planType"].as_str().or_else(||a["quotaSnapshot"]["planType"].as_str()),
+                "until":a["subscription"]["activeUntil"],"disabled":a["disabled"],"reauth":a["needsReauth"]
+            })).collect()));
+        }
+        Some("credential-code") => {
+            let email = a[1].as_str().unwrap();
+            let rows = load_credentials_file(&credential_file_path(w))?;
+            let now = unix_now();
+            let code = rows
+                .iter()
+                .find(|row| {
+                    row["email"]
+                        .as_str()
+                        .is_some_and(|e| e.eq_ignore_ascii_case(email))
+                })
+                .and_then(|row| row["totpSecret"].as_str())
+                .and_then(|key| crate::workspace_recipe::totp_at(key, now).ok());
+            return Ok(json!({"code":code,"remaining":30-now%30}));
         }
         Some("credentials-list") => {
             return Ok(json!({
@@ -1553,9 +1668,9 @@ async fn recipe_configure(w: &WebviewWindow) -> Result<()> {
                     run.phase = RecipePhase::PhoneChoice;
                     run.deadline = now + Duration::from_secs(15);
                     run.message = if phone_ok {
-                        "未检测到已绑定的手机号。是否继续到官网手动绑定？"
+                        "未检测到绑定的手机号。继续登录 Codex 吗？"
                     } else {
-                        "手机号状态未知。是否继续到官网手动确认或绑定？"
+                        "手机号状态未知。继续登录 Codex 吗？"
                     }
                     .into();
                 }
@@ -1624,7 +1739,7 @@ async fn recipe_authorize(w: &WebviewWindow) -> Result<()> {
                         run.deadline = Instant::now()
                             + Duration::from_secs(if run.manual_phone { 300 } else { 180 });
                         run.message = if run.manual_phone {
-                            "请在右侧官网手动完成手机号验证和授权，完成后自动继续。"
+                            "请在右侧登录 Codex。如需手机验证，请手动输入验证码。"
                         } else {
                             "正在等待官方授权确认…"
                         }
@@ -1640,6 +1755,16 @@ async fn recipe_authorize(w: &WebviewWindow) -> Result<()> {
     }
     let progress = match boxed_action(w, json!(["auth-status", tab_id])).await {
         Ok(progress) => progress,
+        Err(_) if snapshot.12 => {
+            // A temporary status failure must not close manual verification.
+            // Keep the existing deadline and continue polling without touching the page.
+            if let Some(run) = recipe_lock().as_mut() {
+                if run.active() && run.phase == RecipePhase::Authorize && run.manual_phone {
+                    run.message = "暂时无法读取授权状态，正在重试。请保留右侧页面。".into();
+                }
+            }
+            return Ok(());
+        }
         Err(error) => {
             recipe_fail_current(w, format!("官方授权状态读取失败：{}", error.message)).await;
             return Ok(());
@@ -1811,6 +1936,11 @@ mod tests {
         let mut run = pending();
         apply_phone_choice(&mut run, "continue", now);
         assert!(run.phase == RecipePhase::Authorize && run.manual_phone);
+        assert!(run.manual_authorization().is_none());
+        run.authorize_started = true;
+        assert_eq!(run.manual_authorization(), Some("original"));
+        run.stop_requested = true;
+        assert!(run.manual_authorization().is_none());
         let mut run = pending();
         apply_phone_choice(&mut run, "skip", now);
         assert!(run.phase == RecipePhase::PhoneSkip);
@@ -1921,6 +2051,11 @@ mod tests {
         let profile_id = uuid::Uuid::new_v4().to_string();
         assert!(valid(&json!(["open", profile_id])));
         assert!(valid(&json!(["profile-avatar", profile_id])));
+        assert!(valid(&json!(["recipe-reopen", profile_id])));
+        assert!(valid(&json!(["external-login", profile_id])));
+        assert!(!valid(&json!(["external-login", HOME])));
+        assert!(!valid(&json!(["external-login", profile_id, HOME])));
+        assert!(!valid(&json!(["recipe-reopen", HOME])));
         for choice in ["skip", "retry", "continue"] {
             assert!(valid(&json!(["phone-choice", profile_id, choice])));
         }
@@ -1936,6 +2071,14 @@ mod tests {
         assert!(valid(&json!(["recipe-status"])));
         assert!(valid(&json!(["recipe-stop"])));
         assert!(valid(&json!(["credentials-list"])));
+        assert!(valid(&json!(["profile-summary"])));
+        assert!(valid(&json!(["credential-code", "sample@example.com"])));
+        assert!(!valid(&json!(["credential-code", ""])));
+        assert!(!valid(&json!([
+            "credential-code",
+            "sample@example.com",
+            "extra"
+        ])));
         for a in [
             json!(["open", "../other"]),
             json!(["open", HOME]),

@@ -11,7 +11,11 @@ export function createAccountQuotaDetails(account) {
   credentialStatus.textContent = account.needsReauth ? t(account.reauthReason || "需要重新登录")
     : account.accessTokenExpired ? t("登录凭证待刷新，使用时会尝试自动续期。")
       : account.lastSyncedAt ? t("最近同步 {0}", formatDate(account.lastSyncedAt)) : t("最近切换 {0}", formatDate(account.lastSwitchedAt));
-  details.append(credentialStatus);
+  const expiry = document.createElement("p");
+  expiry.className = "account-detail-status account-expiry-detail";
+  const subscription = q.subscriptionDisplay(account.subscription);
+  expiry.textContent = t("套餐权限") + " · " + subscription.title.split("\n").join(" · ");
+  details.append(expiry, credentialStatus);
   const health = document.createElement("p");
   health.className = "account-detail-status";
   const checked = account.onlineQuotaStatus?.checkedAt ?? account.quotaSnapshot?.checkedAt;

@@ -11,7 +11,7 @@ function installFixture(appVersion, platform = "win32") {
     weekly: { windowMinutes: 10080, usedPercent: 40, resetsAt: Date.now() / 1000 + 86400 },
   };
   const accounts = [
-    { id: "current", displayName: "工作账号", email: "work@example.com", isActive: true, planType: "plus", quotaSnapshot: quota },
+    { id: "current", displayName: "工作账号", email: "work@example.com", isActive: true, planType: "plus", subscription:{activeUntil:"2031-01-17T11:38:54Z",checkedAt:"2030-12-17T10:00:00Z"}, quotaSnapshot: quota },
     { id: "backup", displayName: "备用账号", email: "backup@example.com", planType: "business", quotaSnapshot: { ...quota, source: "account-cache" } },
     { id: "reauth", displayName: "需要重新登录的账号", email: "login@example.com", needsReauth: true, reauthReason: "登录已失效", planType: "plus" },
     { id: "unknown", displayName: "very-long-account-name-that-must-not-hide-the-account-actions@example.com", email: "very-long-account-name-that-must-not-hide-the-account-actions@example.com", planType: "business" },
@@ -595,6 +595,11 @@ async function run() {
     await page.waitForFunction("!document.querySelector('[data-account-action=\"open-environment\"]')?.disabled");
     await click('[data-account-id="backup"] [data-account-action="open-environment"]');
     await page.waitForFunction('JSON.parse(localStorage.getItem("capy.browser.v1")||"[]").length===1');
+    assert.match(await page.innerText('[data-account-id=current] .account-expiry'),/2031/);
+    assert.match(await page.innerText('[data-account-id=current] .account-expiry'),/剩 \d+ 天/);
+    assert.match(await page.innerText('#quota-details-backup'),/backup@example.com/);
+    assert.match(await page.innerText('[data-account-id=backup] .account-expiry'),/未知/);
+    assert.match(await page.innerText('[data-account-id=backup] .account-expiry-detail'),/暂无到期日期/);
     const createdProfile=await evaluate('JSON.parse(localStorage.getItem("capy.browser.v1"))[0]');
     assert.equal(createdProfile.name,"backup@example.com");
     assert.equal(createdProfile.archived,undefined);
