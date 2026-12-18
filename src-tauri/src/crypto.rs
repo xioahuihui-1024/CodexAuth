@@ -18,10 +18,14 @@ fn field<const N: usize>(v: &Value) -> Result<[u8; N]> {
         .try_into()
         .map_err(|_| BAD.into())
 }
-pub fn portable(encrypt: bool, value: &Value, password: &str) -> Result<Value> {
-    if !(10..=1024).contains(&password.encode_utf16().count()) {
-        return Err("迁移密码须为 10～1024 个字符。".into());
+pub fn validate_password(password: &str) -> Result<()> {
+    if password.encode_utf16().count() > 1024 {
+        return Err("迁移密码不能超过 1024 个字符。".into());
     }
+    Ok(())
+}
+pub fn portable(encrypt: bool, value: &Value, password: &str) -> Result<Value> {
+    validate_password(password)?;
     let mut salt = [0; 16];
     let mut iv = [0; 12];
     let envelope;
@@ -35,7 +39,8 @@ pub fn portable(encrypt: bool, value: &Value, password: &str) -> Result<Value> {
         if raw.len() > 1024 * 1024 {
             return Err(BAD.into());
         }
-        envelope = serde_json::from_str(raw).map_err(|_| Fail::from(BAD))?;
+        envelope = serde_json::from_str(raw.trim_start_matches('\u{feff}'))
+            .map_err(|_| Fail::from(BAD))?;
         if envelope["format"] != "codexauth-portable"
             || envelope["version"] != 1
             || envelope["cipher"] != "aes-256-gcm"
@@ -63,7 +68,13 @@ pub fn portable(encrypt: bool, value: &Value, password: &str) -> Result<Value> {
         let tag: [u8; 16] = field(&envelope["tag"])?;
         cipher
             .decrypt_in_place_detached((&iv).into(), aad, &mut data, (&tag).into())
-            .map_err(|_| Fail::from(BAD))?;
+            .map_err(|_| {
+                Fail::from(if password.is_empty() {
+                    "此凭证需要原迁移密码，或文件已损坏。"
+                } else {
+                    "迁移密码不正确或文件已损坏。"
+                })
+            })?;
         serde_json::from_slice(&data).map_err(|_| BAD.into())
     }
 }

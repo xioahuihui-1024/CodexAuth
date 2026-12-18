@@ -1,3 +1,4 @@
+import { chooseGroup } from "./planning.mjs";
 import { closeMenu } from "./menus.mjs";
 import { api, t } from "../shared/ui.mjs";
 import { els, state } from "./context.mjs";
@@ -254,18 +255,25 @@ export function wireTransfer(render) {
     els.transferDescription.textContent = mode === "all"
       ? t("包含当前 Codex 登录及两个平台的已保存账号。未保存的 Antigravity 登录请先保存。")
       : mode === "gravity" ? t("仅导出已保存的 Antigravity 账号。导入时保留本机已有账号。")
-      : all ? t("为全部已保存账号和当前登录各导出一份加密文件，共用本次迁移密码。")
+      : all ? t("每个账号导出一份文件，使用相同的密码设置。")
       : exporting
-      ? t("导出当前登录的加密凭证。在另一台电脑导入时，需要相同的迁移密码。")
-      : t("已选择 {0} 个凭证文件。输入这批文件共用的迁移密码即可批量导入；不同密码的文件请分批选择。", importSelection.count);
+      ? t("导出当前登录。设置密码后，导入时需要相同密码。")
+      : t("已选择 {0} 个文件。无密码凭证或 auth.json 可直接导入。有密码的文件请按原密码分批导入。", importSelection.count);
     if (account) {
       els.transferTitle.textContent = t("导出此账号");
-      els.transferDescription.textContent = [account.displayName,account.email].filter(Boolean).join(" · ") + " — " + t("加密凭证");
+      els.transferDescription.textContent = [account.displayName,account.email].filter(Boolean).join(" · ");
     }
     els.transferDescription.title = exporting ? "" : importSelection.names.join("\n");
-    els.transferConfirmGroup.hidden = !exporting;
-    els.transferConfirm.required = exporting;
-    els.transferSubmit.textContent = all ? t("选择保存文件夹") : exporting ? t("选择保存位置") : t("导入所选账号");
+    function syncPassword() {
+      const protectedExport = exporting && els.transferPassword.value.length > 0;
+      els.transferConfirmGroup.hidden = !protectedExport;
+      if (!protectedExport) els.transferConfirm.value = "";
+      document.getElementById("transferWarning").hidden = !exporting || protectedExport;
+      els.transferSubmit.textContent = !exporting ? t("导入所选账号") : !protectedExport
+        ? t("无密码导出") : all ? t("选择保存文件夹") : t("选择保存位置");
+    }
+    els.transferPassword.oninput = syncPassword;
+    syncPassword();
     els.transferDialog.showModal();
     els.transferPassword.focus();
   }
@@ -283,14 +291,18 @@ export function wireTransfer(render) {
     els.transferSubmit.disabled = true;
     els.transferCancel.disabled = true;
     let password = els.transferPassword.value;
-    els.transferPassword.value = "";
-    els.transferConfirm.value = "";
+    els.transferPassword.disabled = els.transferConfirm.disabled = true;
     try {
       const result = exporting ? await api.exportPortable(password, transferMode) : await api.importPortable(password, importSelection.selectionId);
       if (!result.canceled) {
+        if (!exporting && result.codexCount > 0) chooseGroup("all");
         if (result.snapshot) render(result.snapshot);
         els.transferDialog.close();
-        showToast(transferMode === "all" ? t("已导出 Codex {0} 个，Antigravity {1} 个", result.codexCount, result.gravityCount)
+        if (!exporting && result.importedCount === 0 && result.skippedCount) {
+          showToast(t("账号已存在，已保留本机凭证。"));
+          return;
+        }
+        showToast(exporting && !password ? t("已无密码导出，请妥善保管文件。") : transferMode === "all" ? t("已导出 Codex {0} 个，Antigravity {1} 个", result.codexCount, result.gravityCount)
           : exporting && !transferMode.includes(":") && transferMode !== "current" ? t("已导出 {0} 个账号的加密凭证", result.count)
           : exporting ? t("加密凭证已导出，可在另一台电脑导入")
           : t("已导入 {0} 个账号{1}，在列表点击“切换”即可使用", result.importedCount, result.skippedCount ? t("，{0} 个账号保留本机凭证", result.skippedCount) : ""));
@@ -298,6 +310,8 @@ export function wireTransfer(render) {
     } catch (error) { els.transferError.textContent = t(error.message); }
     finally {
       password = "";
+      els.transferPassword.disabled = els.transferConfirm.disabled = false;
+      if (!exporting) els.transferPassword.value = "";
       transferBusy = false;
       els.transferSubmit.disabled = false;
       els.transferCancel.disabled = false;
@@ -323,6 +337,7 @@ export function wireTransfer(render) {
   els.transferCancel.addEventListener("click", () => els.transferDialog.close());
   els.transferDialog.addEventListener("cancel", (event) => { if (transferBusy) event.preventDefault(); });
   els.transferDialog.addEventListener("close", () => {
+    els.transferPassword.oninput = null;
     els.transferForm.reset(); els.transferError.textContent = "";
     if (importSelection) { api.cancelPortable(importSelection.selectionId).catch(() => {}); importSelection = null; }
   });

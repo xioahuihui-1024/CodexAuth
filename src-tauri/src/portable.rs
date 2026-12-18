@@ -18,11 +18,23 @@ pub struct Selection {
     pub id: String,
     files: Vec<String>,
 }
-fn password(p: &str) -> Result<()> {
-    if !(10..=1024).contains(&p.encode_utf16().count()) {
-        return Err("迁移密码须为 10～1024 个字符。".into());
+fn decode_file(raw: &str, password: &str) -> Result<V> {
+    let raw = raw.trim_start_matches('\u{feff}').trim();
+    let mut data: V = serde_json::from_str(raw).map_err(|_| "文件不是有效的 JSON。")?;
+    if data.get("format").is_some() {
+        if data["format"] != "codexauth-portable" || data["version"] != 1 {
+            return Err("不支持此迁移文件格式或版本。".into());
+        }
+        return crypto::portable(false, &json!(raw), password);
     }
-    Ok(())
+    // Only accept the native ChatGPT login format, never an API key or loose tokens.
+    if !data["tokens"].is_object() || !data["OPENAI_API_KEY"].is_null() {
+        return Err("请选择 CapySwitch 凭证或 Codex 的 ChatGPT 登录文件 auth.json。".into());
+    }
+    if data["auth_mode"].is_null() {
+        data["auth_mode"] = json!("chatgpt");
+    }
+    Ok(json!({"auth":data.to_string(),"displayName":""}))
 }
 fn encode(a: &Auth, name: &str, p: &str) -> Result<String> {
     if a.raw.len() > 256 * 1024 {
@@ -175,7 +187,7 @@ fn inherit_settings(settings: &mut V, old: &V) {
 }
 impl Core {
     pub fn export(&mut self, p: &str, scope: &str) -> Result<V> {
-        password(p)?;
+        crypto::validate_password(p)?;
         let all = match scope {
             "current" => false,
             s if s.starts_with("codex-one:") || s.starts_with("gravity-one:") => false,
@@ -318,7 +330,7 @@ impl Core {
             "pick",
             json!([
                 "files",
-                self.tr("导入加密凭证", "Import encrypted credentials")
+                self.tr("导入账号凭证", "Import account credentials")
             ]),
         )?;
         if pick["canceled"] == true {
@@ -347,7 +359,7 @@ impl Core {
         Ok(result)
     }
     pub fn import_files(&mut self, p: &str, id: &str) -> Result<V> {
-        password(p)?;
+        crypto::validate_password(p)?;
         self.store.writable()?;
         let files = &self
             .selection
@@ -358,8 +370,14 @@ impl Core {
         let mut unique = HashMap::new();
         let mut items = vec![];
         let mut gravity = vec![];
-        for s in files {
-            let data = crypto::portable(false, &json!(s), p)?;
+        for (index, s) in files.iter().enumerate() {
+            let at = |err: crate::Fail| {
+                crate::Fail::new(
+                    err.code,
+                    &format!("第 {} 个文件：{}", index + 1, err.message),
+                )
+            };
+            let data = decode_file(s, p).map_err(at)?;
             let name = string(&data["displayName"])?;
             let raw = string(&data["auth"])?;
             if data["provider"] == "antigravity" {
@@ -372,7 +390,7 @@ impl Core {
             if raw.len() > 256 * 1024 || name.encode_utf16().count() > 200 {
                 return Err("迁移文件中的账号数据无效。".into());
             }
-            let a = Auth::parse(raw.to_owned())?;
+            let a = Auth::parse(raw.to_owned()).map_err(at)?;
             if let Some(v) = unique.insert(a.key(), hash(raw)) {
                 if v != hash(raw) {
                     return Err("同一账号包含不同凭证，请仅选择一份。".into());
@@ -417,6 +435,10 @@ impl Core {
                 }
                 let id = self.store.rows()[i]["id"].clone();
                 let prev = self.store.saved(text(&id))?;
+                if prev.parsed == a.parsed {
+                    skipped += 1;
+                    continue;
+                }
                 let before = time(&prev.parsed["last_refresh"]);
                 let after = time(&a.parsed["last_refresh"]);
                 risk =
@@ -890,6 +912,16 @@ mod tests {
                 files,
             })
         };
+        let mut native = make("native");
+        let mut raw: V = serde_json::from_str(&crate::tests::auth("demo")).unwrap();
+        raw.as_object_mut().unwrap().remove("auth_mode");
+        native.selection = select(vec![format!("\u{feff}{raw}")]);
+        assert_eq!(native.import_files("", "test").unwrap()["codexCount"], 1);
+        native.selection = select(vec![raw.to_string()]);
+        assert_eq!(native.import_files("", "test").unwrap()["skippedCount"], 1);
+        assert!(!native.store.home.join("auth.json").exists());
+        raw["OPENAI_API_KEY"] = json!("synthetic");
+        assert!(decode_file(&raw.to_string(), "").is_err());
         dest.selection = select(vec![files[0].clone(), "broken".into()]);
         assert!(dest.import_files(password, "test").is_err());
         assert!(dest.store.rows().is_empty() && !to.join("vault.json").exists());

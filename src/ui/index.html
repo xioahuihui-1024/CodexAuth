@@ -496,13 +496,14 @@
       <form id="transferForm">
         <h3 id="transferTitle" data-i18n="导出当前账号">导出当前账号</h3>
         <p id="transferDescription"></p>
-        <label for="transferPassword" data-i18n="迁移密码（至少 10 个字符）">迁移密码（至少 10 个字符）</label>
-        <input id="transferPassword" class="name-input dialog-input" type="password" minlength="10" maxlength="1024" required autocomplete="off" />
+        <label for="transferPassword" data-i18n="迁移密码（可选）">迁移密码（可选）</label>
+        <input id="transferPassword" class="name-input dialog-input" type="password" maxlength="1024" autocomplete="off" />
         <div id="transferConfirmGroup">
           <label for="transferConfirm" data-i18n="再次输入密码">再次输入密码</label>
-          <input id="transferConfirm" class="name-input dialog-input" type="password" minlength="10" maxlength="1024" autocomplete="off" />
+          <input id="transferConfirm" class="name-input dialog-input" type="password" maxlength="1024" autocomplete="off" />
         </div>
         <p class="small-copy" data-i18n="凭证有效时可直接使用；过期、撤销或触发验证时仍需官方登录。请妥善保管迁移文件和密码。">凭证有效时可直接使用；过期、撤销或触发验证时仍需官方登录。请妥善保管迁移文件和密码。</p>
+        <p id="transferWarning" class="small-copy" hidden data-i18n="未设置密码。拿到文件的人都可以导入账号，请勿分享。">未设置密码。拿到文件的人都可以导入账号，请勿分享。</p>
         <p id="transferError" class="transfer-error" role="alert"></p>
         <div class="dialog-actions">
           <button id="transferCancel" type="button" class="ghost-btn" data-i18n="取消">取消</button>
