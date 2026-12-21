@@ -84,13 +84,16 @@ async function test() {
       }
       if(action==="cancel-auth"){auth=false;return {state:"cancelled"};}
       if(action==="navigate") address=id;
+      if(action==="zoom") window.pageZoom=id;
+      if(action==="stop-loading") window.pageLoading=false;
+      if(action==="downloads" || action==="print-page") window.lastPageTool=action;
       if(action==="open") {
         if(live.includes(id)) live.splice(live.indexOf(id),1);
         live.push(id);
         if(live.length>2) live.shift();
       }
       if(action==="pause") live.length=0;
-      return {id:live.at(-1),live:[...live],address,host:live.length?"chatgpt.com":null,authorizing:!!auth};
+      return {id:live.at(-1),live:[...live],address,host:live.length?"chatgpt.com":null,authorizing:!!auth,zoom:window.pageZoom || 100,loading:!!window.pageLoading};
     }};
   `);
   try {
@@ -133,8 +136,23 @@ async function test() {
     await page.fill("#url","example.com/docs");
     await page.press("#url","Enter");
     assert.equal(await page.inputValue("#url"),"https://example.com/docs");
+    await page.setViewportSize({width:850,height:580});
+    assert.ok((await page.locator("#url").boundingBox()).width>90);
+    assert.ok((await page.locator("#pause").boundingBox()).x+(await page.locator("#pause").boundingBox()).width<=850);
+    await page.evaluate(()=>window.pageLoading=true);
+    await page.click("#stop-loading");
+    await page.waitForSelector("#reload");
+    await page.setViewportSize({width:1180,height:800});
+    await page.selectOption("#zoom","125");
+    await page.waitForFunction(()=>window.pageZoom===125);
+    await page.click("#downloads");
+    await page.waitForFunction(()=>window.lastPageTool==="downloads");
+    await page.click("#print-page");
+    await page.waitForFunction(()=>window.lastPageTool==="print-page");
     await page.click("#authorize");
     assert.match(await page.textContent("#progress"),/确认授权/);
+    assert.ok(await page.isDisabled("#downloads"));
+    assert.ok(await page.isDisabled("#zoom"));
     assert.equal(await page.evaluate(()=>document.querySelector("#list").inert),true);
     assert.match(await page.textContent("#progress"),/241/);
     await page.click("#externalLogin");

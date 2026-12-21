@@ -45,6 +45,17 @@ footer strong { color:#cfe0ee }
 main { min-width:0; display:grid; grid-template-rows:68px 1fr; min-height:0 }
 .bar { border-bottom:1px solid #e0e6ea; padding:0 14px; gap:4px }
 .bar button { font-size:19px; width:36px; padding:4px }
+.page-tools { display:flex; align-items:center; gap:2px; flex:none }
+.bar .page-tools button { width:30px; font-size:17px }
+#zoom { font:inherit; font-size:12px; font-variant-numeric:tabular-nums; padding:5px 2px; border:1px solid #dce4eb; border-radius:7px; background:#f7f9fb; color:inherit }
+#zoom:disabled { opacity:.42 }
+#zoom:focus-visible { outline:2px solid #38b9a5; outline-offset:1px }
+@media (max-width:940px) {
+  .bar { padding-inline:7px; gap:2px }
+  .bar button[data-action] { width:28px }
+  .bar #pause { width:auto; padding-inline:5px }
+  #address #current { display:none }
+}
 .bar button:enabled:hover { background:#edf4f5 }
 #address { flex:1; background:#f1f4f7; border-radius:12px; padding:9px 14px; margin:0 8px; min-width:0; font-size:13px; color:#485668 }
 #address i { width:8px; height:8px; border-radius:50%; background:#aab4c3; flex-shrink:0 }

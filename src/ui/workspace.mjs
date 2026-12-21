@@ -18,6 +18,8 @@ const strings = {
   savedCredentialsNote:l("密码和 TOTP 密钥只保存在本机加密凭据库中（Windows DPAPI），不会写入公开仓库或日志。","Passwords and TOTP secrets are kept only in the encrypted local credential store (Windows DPAPI), not in public repositories or logs."),
   noSavedCredentials:l("还没有保存的登录凭据。开始一次批量导入后会在这里出现。","No saved sign-in credentials yet. They appear here after a batch import starts."),
   limit:l("最多保留两个网页。较早的页面会关闭，请先保存草稿。","Only two pages stay open. Save drafts before switching."),
+  zoom:l("网页缩放","Page zoom"), downloads:l("下载记录","Downloads"),
+  "print-page":l("打印网页","Print page"), "stop-loading":l("停止加载","Stop loading"),
   back:l("后退","Back"), forward:l("前进","Forward"), reload:l("刷新","Reload"), home:l("主页","Home"),
 };
 for(const el of document.querySelectorAll("[data-t]")) el.textContent = strings[el.dataset.t];
@@ -307,8 +309,24 @@ function renderState(data){
   by("url").title=(data.host || (data.id?l("正在加载…","Loading…"):"ChatGPT"))+(data.blocked?l(" · 外链或弹窗已拦截"," · Link or popup blocked"):"");
   if(document.activeElement!==by("url")) by("url").value=data.address || "";
   by("url").disabled=!data.id || authorizing;
-  for(const key of ["back","forward","reload","home","pause"])
+  for(const key of ["back","forward","reload","home","pause","stop-loading","downloads","zoom","print-page"])
     by(key).disabled=!data.id || data[key]===false || (!!authorizing && key!=="reload");
+  by("reload").hidden=!!data.loading && !authorizing;
+  by("stop-loading").hidden=!data.loading || !!authorizing;
+  by("print-page").disabled ||= !data.host || !!data.loading;
+  const zoom=by("zoom");
+  const percent=String(data.zoom ?? 100);
+  if (zoom.value!==percent) {
+    zoom.querySelector("[data-current]")?.remove();
+    if (![...zoom.options].some(option=>option.value===percent)) {
+      const option=new Option(percent+"%",percent);
+      option.dataset.current="";
+      option.disabled=true;
+      const next=[...zoom.options].find(item=>Number(item.value)>Number(percent));
+      zoom.insertBefore(option,next ?? null);
+    }
+    zoom.value=percent;
+  }
 }
 let authorizing=false, polling=false, stopping=false, authAttempt=0;
 const invoke=(...args)=>window.__TAURI_INTERNALS__.invoke("bridge",{op:"workspace:action",args});
@@ -395,12 +413,14 @@ by("authorize").onclick=async()=>{
 by("stop").onclick=()=>stopAuth(l("已取消授权","Authorization cancelled"));
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollAuth();});
 
+const pageCommands = ["zoom","stop-loading","downloads","print-page"];
 async function command(op,...args) {
   if(recipeBusy) return;
   if(authorizing && !["resize","status","reload"].includes(op)) return;
   if(busy){
     if(op==="resize") resizePending=true;
-    if(op==="open" || op==="pause" || op==="navigate") pending=[op,...args];
+    if (["open","pause","navigate"].includes(op)) pending={args:[op,...args]};
+    else if (!pending && pageCommands.includes(op)) pending={args:[op,...args], profile:active.id};
     return;
   }
   busy=true;
@@ -424,11 +444,10 @@ async function command(op,...args) {
       l("操作失败，请重试或检查 WebView2 运行时。","Try again or check the WebView2 runtime.");
   } finally {
     busy=false;
-    if(pending){
-      const next=pending;
-      pending=null;
-      command(...next);
-    } else if(resizePending){resizePending=false;command("resize");}
+    const next=pending;
+    pending=null;
+    if(next && (!next.profile || next.profile===active.id)) command(...next.args);
+    else if(resizePending){resizePending=false;command("resize");}
   }
 }
 const address=by("url");
@@ -449,6 +468,10 @@ for(const b of document.querySelectorAll("[data-action]")){
   b.title=strings[b.id]; b.setAttribute("aria-label",strings[b.id]);
   b.onclick=()=>command(b.id);
 }
+const zoom=by("zoom");
+zoom.title=strings.zoom;
+zoom.setAttribute("aria-label",strings.zoom);
+zoom.onchange=()=>command("zoom",Number(zoom.value));
 by("add").onclick=()=>editor();
 by("cancel").onclick=()=>{by("editor").hidden=true;by("notice").textContent="";};
 by("find").oninput=()=>{renderList();by("list").scrollTop=by("profileGrid").scrollTop=0;};

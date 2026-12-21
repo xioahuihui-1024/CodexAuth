@@ -12,7 +12,8 @@ use std::{
 };
 use tauri::{Manager, WebviewWindow};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2Environment7, ICoreWebView2Settings4,
+    ICoreWebView2Environment7, ICoreWebView2Settings4, ICoreWebView2_16, ICoreWebView2_9,
+    COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER,
 };
 use windows::core::{Interface, PWSTR};
 use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
@@ -176,6 +177,9 @@ pub fn valid(a: &V) -> bool {
         return false;
     };
     match a[0].as_str() {
+        Some("zoom") => {
+            args.len() == 2 && a[1].as_u64().is_some_and(|zoom| (50..=200).contains(&zoom))
+        }
         Some("navigate") => {
             args.len() == 2
                 && a[1]
@@ -224,7 +228,7 @@ pub fn valid(a: &V) -> bool {
         }
         Some(
             "cover" | "uncover" | "home" | "back" | "forward" | "reload" | "resize" | "status"
-            | "pause",
+            | "pause" | "stop-loading" | "downloads" | "print-page",
         ) => args.len() == 1,
         _ => false,
     }
@@ -510,6 +514,34 @@ fn run(w: &WebviewWindow, a: V, tabs: &mut Vec<Tab>) -> Result<V> {
             }
             "home" => t.view.load_url(HOME).map_err(failed)?,
             "reload" => t.view.reload().map_err(failed)?,
+            "stop-loading" => {
+                unsafe { t.view.webview().Stop() }.map_err(failed)?;
+                t.loading.set(false);
+            }
+            "zoom" => t.view.zoom(a[1].as_f64().unwrap() / 100.).map_err(failed)?,
+            "downloads" => {
+                let view = t.view.webview().cast::<ICoreWebView2_9>().map_err(failed)?;
+                let mut open = Default::default();
+                unsafe {
+                    view.IsDefaultDownloadDialogOpen(&mut open)
+                        .map_err(failed)?;
+                    if open.as_bool() {
+                        view.CloseDefaultDownloadDialog()
+                    } else {
+                        view.OpenDefaultDownloadDialog()
+                    }
+                }
+                .map_err(failed)?;
+            }
+            "print-page" => {
+                let view = t
+                    .view
+                    .webview()
+                    .cast::<ICoreWebView2_16>()
+                    .map_err(failed)?;
+                unsafe { view.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER) }
+                    .map_err(failed)?;
+            }
             "back" if t.view.can_go_back().unwrap_or(false) => t.view.go_back().map_err(failed)?,
             "forward" if t.view.can_go_forward().unwrap_or(false) => {
                 t.view.go_forward().map_err(failed)?
@@ -529,8 +561,10 @@ fn run(w: &WebviewWindow, a: V, tabs: &mut Vec<Tab>) -> Result<V> {
         }
         url.to_string()
     });
+    let mut zoom = 1.;
+    let _ = unsafe { t.view.controller().ZoomFactor(&mut zoom) };
     Ok(
-        json!({"address":address,"id":t.id,"live":tabs.iter().map(|t|&t.id).collect::<Vec<_>>(),
+        json!({"zoom":(zoom * 100.).round() as u32,"address":address,"id":t.id,"live":tabs.iter().map(|t|&t.id).collect::<Vec<_>>(),
         "authorizing":t.authorization.is_some(), "host":url.as_ref().and_then(|u|u.host_str()),"blocked":t.blocked.get(),"loading":t.loading.get(),
         "back":t.view.can_go_back().unwrap_or(false),"forward":t.view.can_go_forward().unwrap_or(false)}),
     )
