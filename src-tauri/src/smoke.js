@@ -18,6 +18,21 @@
           const snapshot=await invoke("open",id);
           if (snapshot.id!==id || snapshot.live.length>2) throw Error("Workspace activation");
         }
+        await invoke("check-panel", true);
+        try {
+          await invoke("open", ids[0]);
+          throw Error("Workspace allowed navigation while model checks were open");
+        } catch (error) {
+          if (String(error).includes("allowed navigation")) throw error;
+        }
+        await invoke("check-panel", false);
+        const zoomed=await invoke("zoom",125);
+        if (zoomed.zoom!==125) throw Error("Workspace native zoom");
+        if ((await invoke("open",ids[1])).zoom!==100) throw Error("Workspace zoom was shared");
+        if ((await invoke("open",ids[2])).zoom!==125) throw Error("Workspace zoom did not survive switching");
+        await invoke("downloads");
+        await invoke("downloads");
+        if ((await invoke("stop-loading")).loading) throw Error("Workspace stop loading");
         const status=await invoke("status");
         if (status.live.join()!==ids.slice(1).join()) throw Error("Workspace eviction");
         if ((await invoke("pause")).live.length) throw Error("Workspace sleep");
