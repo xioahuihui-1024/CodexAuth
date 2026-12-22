@@ -280,6 +280,9 @@ fn permitted(label: &str, op: &str) -> bool {
     if label == "workspace" {
         return cfg!(windows) && op == "workspace:action";
     }
+    if op == "workspace:check" {
+        return cfg!(windows) && label == "main";
+    }
     if op == "workspace:open" {
         return label == "main";
     }
@@ -369,7 +372,11 @@ fn permitted(label: &str, op: &str) -> bool {
 fn valid(op: &str, a: &V) -> bool {
     // Workspace actions carry the action plus its arguments; recipe-start
     // adds a per-account profile mapping as a third element.
-    let max_args = if op == "workspace:action" { 3 } else { 2 };
+    let max_args = if matches!(op, "workspace:action" | "workspace:check") {
+        3
+    } else {
+        2
+    };
     if !a.as_array().is_some_and(|args| args.len() <= max_args) || a.to_string().len() > 1024 * 1024
     {
         return false;
@@ -388,6 +395,8 @@ fn valid(op: &str, a: &V) -> bool {
         "workspace:open" => a.as_array().is_some_and(Vec::is_empty),
         #[cfg(windows)]
         "workspace:action" => crate::workspace::valid(a),
+        #[cfg(windows)]
+        "workspace:check" => crate::workspace::checks::valid(a.as_array().unwrap()),
         "window:resize-widget-start" => {
             matches!(
                 a[0].as_str(),
@@ -554,6 +563,8 @@ async fn handle(w: &WebviewWindow, op: &str, a: V) -> Result<V> {
         }
         #[cfg(windows)]
         "workspace:action" => return crate::workspace::action(w, a).await,
+        #[cfg(windows)]
+        "workspace:check" => return crate::workspace::checks::action(w, &a).await,
         "radar:get" => {
             let feed = string(&a[0])?.to_owned();
             return tauri::async_runtime::spawn_blocking(move || crate::radar::fetch(&feed))
@@ -992,6 +1003,9 @@ mod tests {
         assert!(permitted("main", "workspace:open"));
         assert!(!permitted("widget", "workspace:open"));
         assert!(!permitted("main", "workspace:action"));
+        assert!(!permitted("widget", "workspace:check"));
+        assert!(!permitted("workspace", "workspace:check"));
+        assert_eq!(permitted("main", "workspace:check"), cfg!(windows));
         assert!(!permitted("workspace", "state:get"));
         assert!(!permitted("workspace", "account:switch"));
         assert!(!valid("workspace:open", &json!(["url"])));

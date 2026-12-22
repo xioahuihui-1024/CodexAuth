@@ -12,9 +12,12 @@ async function testPanel() {
     ]));
     window.checks=[];
     window.modeltoolOpened=false;
-    window.__TAURI_INTERNALS__={invoke:async (_,{op,args})=>{
-      if(op!=="workspace:action")throw Error("Unexpected operation");
+    window.codexAuth={platform:"win32",getVersion:async ()=>"0.3.25",modelCheck:async (...args)=>{
       const [action,id,test]=args;
+      if(action==="check-catalog"){
+        if(test==="Model Q") return ["High","Standard"];
+        return ["Model Q"];
+      }
       if(action==="check-account"){
         window.checks.push({id,test});
         if(test.prompt.includes("SVG"))return {
@@ -28,25 +31,30 @@ async function testPanel() {
     }};
   `);
   try {
-    await page.goto("https://ui.test/workspace.html");
+    await page.route("https://ui.test/app.mjs",route=>route.fulfill({body:"",contentType:"text/javascript"}));
+    await page.goto("https://ui.test/index.html");
     await page.click("#imageCheck");
     assert.equal(await page.locator("#checkAccounts input").count(),2);
     assert.match(await page.inputValue("#checkPrompt"),/鹈鹕.*SVG|SVG.*鹈鹕/);
-    await page.fill("#checkModel","Model Q");
+
     await page.fill("#checkName","自定义 SVG");
     await page.fill("#checkPrompt","使用 SVG 画一只猫");
     await page.click("#checkSave");
     await page.click("#checkAll");
+    await page.click("#checkCatalog");
+    await page.selectOption("#checkEffort","High");
+    assert.equal(await page.inputValue("#checkModel"),"Model Q");
     await page.click("#checkStart");
     await page.waitForFunction(()=>document.querySelectorAll(".check-result img").length===2);
     const sent=await page.evaluate(()=>window.checks);
     assert.equal(sent.length,2);
-    assert.ok(sent.every(entry=>entry.test.model==="Model Q" && entry.test.prompt.startsWith("使用 SVG 画一只猫") && entry.test.prompt===sent[0].test.prompt));
+    assert.ok(sent.every(entry=>entry.test.model==="Model Q" && entry.test.effort==="High" && entry.test.prompt.startsWith("使用 SVG 画一只猫") && entry.test.prompt===sent[0].test.prompt));
     assert.notEqual(sent[0].id,sent[1].id);
     const firstPng=page.getByRole("button",{name:"下载 PNG"}).first();
     const [download] = await Promise.all([page.waitForEvent("download"),firstPng.click()]);
     assert.match(download.suggestedFilename(),/Example A\.png$/);
     assert.equal(await page.evaluate(()=>window.unsafe),undefined);
+    await page.click("#checkClose");
     await page.click("#fingerprintCheck");
     await page.click("#checkModeltool");
     assert.equal(await page.evaluate(()=>window.modeltoolOpened),true);
@@ -54,6 +62,8 @@ async function testPanel() {
     await page.fill("#checkPrompt","输出三个数字");
     await page.click("#checkSave");
     await page.click("#checkAll");
+    await page.click("#checkCatalog");
+    await page.waitForFunction(()=>!document.getElementById("checkStart").disabled);
     await page.click("#checkStart");
     await page.waitForFunction(()=>document.querySelectorAll("details[open] pre").length===2);
     assert.deepEqual(await page.locator(".check-result pre").allTextContents(),["11, 17, 23","11, 17, 23"]);
@@ -64,6 +74,7 @@ async function testPanel() {
     assert.equal(ods.suggestedFilename(),"model-fingerprint-results.json");
     const bundle=JSON.parse(fs.readFileSync(await ods.path(),"utf8"));
     assert.equal(bundle.results.length,2);
+    await page.click("#checkClose");
     await page.click("#imageCheck");
     assert.equal(await page.locator(".check-result img").count(),2);
     assert.match(await page.locator("#checkPreset").textContent(),/自定义 SVG/);
@@ -98,7 +109,11 @@ async function testAgent() {
   try {
     await page.route("**/*",route=>route.request().isNavigationRequest()?route.fulfill({contentType:"text/html",body:html}):route.fulfill({status:204}));
     await page.goto("https://chatgpt.com/");
-    const run=(model,prompt,pollOnly=false)=>page.evaluate("("+agent+")("+JSON.stringify({model,prompt,pollOnly})+")");
+    const run=(model,prompt,pollOnly=false,catalog=false)=>page.evaluate("("+agent+")("+JSON.stringify({model,prompt,pollOnly,catalog})+")");
+    assert.equal((await run("","",false,true)).state,"wait");
+    assert.deepEqual(await run("","",false,true),{state:"catalog",choices:["Model Q"]});
+    assert.equal(await page.evaluate(()=>window.submissions),0);
+    await page.reload();
     assert.equal((await run("Missing","test")).state,"wait");
     assert.equal((await run("Missing","test")).state,"model-missing");
     assert.equal(await page.evaluate(()=>window.submissions),0);

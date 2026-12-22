@@ -1,7 +1,7 @@
 //! The shell is local Tauri UI. Remote pages are plain WebView2 children, with
 //! no Tauri initialization scripts, commands, custom protocols, or IPC handlers.
 #[path = "workspace_checks.rs"]
-mod checks;
+pub(crate) mod checks;
 
 use crate::{Fail, Result};
 use serde_json::{json, Value as V};
@@ -181,7 +181,6 @@ pub fn valid(a: &V) -> bool {
         return false;
     };
     match a[0].as_str() {
-        Some("check-account" | "check-cancel" | "check-panel" | "modeltool") => checks::valid(args),
         Some("zoom") => {
             args.len() == 2 && a[1].as_u64().is_some_and(|zoom| (50..=200).contains(&zoom))
         }
@@ -476,7 +475,7 @@ fn create_view(w: &WebviewWindow, id: &str, check_only: bool) -> Result<Tab> {
 
 fn run(w: &WebviewWindow, a: V, tabs: &mut Vec<Tab>) -> Result<V> {
     let op = a[0].as_str().unwrap();
-    if (checks::panel_open() || checks::active()) && !matches!(op, "status" | "resize") {
+    if (checks::active()) && !matches!(op, "status" | "resize") {
         return Err("请先停止模型检测。".into());
     }
     if recipe_lock().as_ref().is_some_and(RecipeRun::active) && !matches!(op, "status" | "resize") {
@@ -595,7 +594,7 @@ fn authorization_command(
     let tab = tab.filter(|t| a[1] == t.id).ok_or("请重新选择环境。")?;
     let url = tab.view.url().unwrap_or_default();
     if a[0] == "authorize" {
-        if checks::panel_open() || checks::active() {
+        if checks::active() {
             return Err("请先关闭模型检测面板。".into());
         }
         if tab.authorization.is_some()
@@ -639,9 +638,6 @@ fn authorization_command(
 
 pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
     match a[0].as_str() {
-        Some("check-account" | "check-cancel" | "check-panel" | "modeltool") => {
-            return checks::action(w, &a).await
-        }
         Some("recipe-start") => return recipe_start(w, a[1].as_str().unwrap(), &a[2]).await,
         Some("recipe-status") => return recipe_status(w).await,
         Some("recipe-stop") => return recipe_stop(),

@@ -3,7 +3,7 @@ use super::{RecipeRun, Tab, TABS};
 use crate::{Fail, Result};
 use serde_json::{json, Value as V};
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -19,7 +19,6 @@ const MAX_REPLY: usize = 256 * 1024;
 static ACTIVE: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 thread_local! {
     static PAGE: RefCell<Option<Tab>> = const { RefCell::new(None) };
-    static PANEL: Cell<bool> = const { Cell::new(false) };
 }
 
 pub(super) fn active() -> bool {
@@ -32,13 +31,8 @@ fn cancel() {
     }
 }
 
-pub(super) fn panel_open() -> bool {
-    PANEL.with(Cell::get)
-}
-
 pub(super) fn close() {
     cancel();
-    PANEL.with(|panel| panel.set(false));
     PAGE.with(|page| page.borrow_mut().take());
 }
 
@@ -46,15 +40,25 @@ pub(super) fn chat_url(url: &str) -> bool {
     site(url).is_some_and(|url| url.host_str() == Some("chatgpt.com"))
 }
 
-pub(super) fn valid(args: &[V]) -> bool {
-    match args[0].as_str() {
-        Some("check-panel") => args.len() == 2 && args[1].is_boolean(),
+pub(crate) fn valid(args: &[V]) -> bool {
+    match args.first().and_then(V::as_str) {
+        Some("check-catalog") => {
+            (args.len() == 2 || args.len() == 3)
+                && args[1].as_str().is_some_and(valid_profile_id)
+                && (args.len() == 2
+                    || args[2]
+                        .as_str()
+                        .is_some_and(|model| !model.is_empty() && model.len() <= 200))
+        }
         Some("check-cancel" | "modeltool") => args.len() == 1,
         Some("check-account") => {
             args.len() == 3
                 && args[1].as_str().is_some_and(valid_profile_id)
                 && args[2].as_object().is_some_and(|fields| {
-                    fields.len() == 2
+                    fields.len() == 3
+                        && args[2]["effort"]
+                            .as_str()
+                            .is_some_and(|effort| effort.len() <= 120)
                         && args[2]["model"]
                             .as_str()
                             .is_some_and(|model| !model.trim().is_empty() && model.len() <= 200)
@@ -96,28 +100,8 @@ fn clear_if_owner(flag: &Arc<AtomicBool>) {
     }
 }
 
-pub(super) async fn action(w: &WebviewWindow, args: &V) -> Result<V> {
+pub(crate) async fn action(w: &WebviewWindow, args: &V) -> Result<V> {
     match args[0].as_str() {
-        Some("check-panel") => {
-            let show = args[1] == true;
-            main_result(w, move |_| {
-                if active() || (show && recipe_lock().as_ref().is_some_and(RecipeRun::active)) {
-                    return Err("请先停止当前浏览器任务。".into());
-                }
-                TABS.with(|tabs| {
-                    let tabs = tabs.try_borrow().map_err(failed)?;
-                    if let Some(tab) = tabs.last() {
-                        if tab.authorization.is_some() {
-                            return Err("请先完成或取消浏览器授权。".into());
-                        }
-                        tab.view.set_visible(!show).map_err(failed)?;
-                    }
-                    PANEL.with(|panel| panel.set(show));
-                    Ok(V::Null)
-                })
-            })
-            .await?
-        }
         Some("modeltool") => {
             w.opener()
                 .open_url(MODELTOOL, None::<&str>)
@@ -147,7 +131,13 @@ async fn run(w: &WebviewWindow, args: &V) -> Result<V> {
         window: w.clone(),
         cancelled,
     };
-    let result = run_account(&run, id, &args[2]).await;
+    let catalog = args[0] == "check-catalog";
+    let config = if catalog {
+        json!({"model":args[2],"catalog":true})
+    } else {
+        args[2].clone()
+    };
+    let result = run_account(&run, id, &config).await;
     let flag = run.cancelled.clone();
     main_result(w, move |_| clear_if_owner(&flag)).await?;
     result
@@ -157,7 +147,7 @@ async fn run_account(run: &Run, id: String, config: &V) -> Result<V> {
     let w = &run.window;
     let flag = run.cancelled.clone();
     main_result(w, move |window| -> Result<()> {
-        if !panel_open() || flag.load(Ordering::SeqCst) {
+        if flag.load(Ordering::SeqCst) {
             return Err("检测已停止。".into());
         }
         let authorizing =
@@ -188,9 +178,19 @@ async fn run_account(run: &Run, id: String, config: &V) -> Result<V> {
             }
             .into());
         }
-        let payload = json!({"model":config["model"],"prompt":config["prompt"],"pollOnly":sent});
+        let payload = json!({"model":config["model"],"effort":config["effort"],"prompt":config["prompt"],"catalog":config["catalog"],"pollOnly":sent});
         let reply = evaluate(w, payload, run.cancelled.clone()).await?;
         match reply["state"].as_str() {
+            Some("catalog") if config["catalog"] == true => {
+                let choices = reply["choices"].as_array().ok_or("无法读取网页选项。")?;
+                return Ok(json!(choices
+                    .iter()
+                    .filter_map(V::as_str)
+                    .filter(|choice| !choice.is_empty() && choice.len() <= 120)
+                    .take(40)
+                    .collect::<Vec<_>>()));
+            }
+            Some("effort-missing") => return Err("无法确认所选强度，题目未发送。".into()),
             Some("sent") if !sent => {
                 sent = true;
                 deadline = tokio::time::Instant::now() + Duration::from_secs(240);

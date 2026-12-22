@@ -18,14 +18,6 @@
           const snapshot=await invoke("open",id);
           if (snapshot.id!==id || snapshot.live.length>2) throw Error("Workspace activation");
         }
-        await invoke("check-panel", true);
-        try {
-          await invoke("open", ids[0]);
-          throw Error("Workspace allowed navigation while model checks were open");
-        } catch (error) {
-          if (String(error).includes("allowed navigation")) throw error;
-        }
-        await invoke("check-panel", false);
         const zoomed=await invoke("zoom",125);
         if (zoomed.zoom!==125) throw Error("Workspace native zoom");
         if ((await invoke("open",ids[1])).zoom!==100) throw Error("Workspace zoom was shared");

@@ -60,33 +60,38 @@ function savePng(image,file){
   link.click();
 }
 
-export function createModelChecks({invoke,l,profiles,canOpen,cover,uncover,closed}){
+function createModelChecks({invoke,l,profiles}){
   const by=id=>document.getElementById(id);
   const page=by("modelCheckPage");
   const form=by("checkForm");
   const model=by("checkModel");
+  const effort=by("checkEffort");
+  const catalogButton=by("checkCatalog");
   const picker=by("checkPreset");
   const name=by("checkName");
   const prompt=by("checkPrompt");
   const accounts=by("checkAccounts");
   const status=by("checkProgress");
   const results=by("checkResults");
-  let bank=readBank(),mode="image",running=false,stopping=false,changing=false,opener=null;
+  let bank=readBank(),mode="image",running=false,stopping=false,scanning=false,opener=null;
   const runs={image:[],fingerprint:[]};
   const chosen={image:new Set(),fingerprint:new Set()};
   const titles={image:l("图片检测","Image checks"),fingerprint:l("模型指纹","Model fingerprint")};
   const labels={
     imageCheck:titles.image,fingerprintCheck:titles.fingerprint,
-    checkModelLabel:l("统一模型（网页模型按钮上的名称）","Model name as shown on the model switcher"),
+    checkModelLabel:l("统一模型","Model"),
+    checkEffortLabel:l("推理强度","Reasoning level"),
+    checkCatalog:l("读取可用模型","Load available models"),
     checkPresetLabel:l("题库","Questions"),checkNameLabel:l("题目名称","Question title"),
     checkPromptLabel:l("题目内容","Prompt"),checkAccountsLabel:l("参与检测的浏览器环境","Profiles to check"),
-    checkStart:l("开始检测","Run checks"),checkStop:l("停止","Stop"),checkClose:l("返回浏览器","Return to browser"),
+    checkStart:l("开始检测","Run checks"),checkStop:l("停止","Stop"),checkClose:l("关闭","Close"),
     checkAll:l("全选","Select all"),checkNone:l("清空选择","Clear selection"),
     checkSave:l("保存到题库","Save question"),checkRemove:l("移除已保存题目","Remove saved question"),
     checkModeltool:l("打开 ModelTool","Open ModelTool"),
   };
   for(const [id,value] of Object.entries(labels)) by(id).textContent=value;
-  try{model.value=localStorage.getItem(MODEL_KEY)||"";}catch{}
+  let previousModel="";
+  try{previousModel=localStorage.getItem(MODEL_KEY)||"";}catch{}
   const broadcast=message=>{status.textContent=message;};
   const errorText=error=>typeof error==="string"?error:error?.message;
 
@@ -127,7 +132,11 @@ export function createModelChecks({invoke,l,profiles,canOpen,cover,uncover,close
       const label=document.createElement("label");
       const check=document.createElement("input");
       check.type="checkbox";check.value=profile.id;check.checked=chosen[mode].has(profile.id);
-      check.onchange=()=>check.checked?chosen[mode].add(profile.id):chosen[mode].delete(profile.id);
+      check.onchange=()=>{
+        if(check.checked)chosen[mode].add(profile.id);
+        else chosen[mode].delete(profile.id);
+        clearCatalog();
+      };
       label.append(check,document.createTextNode([profile.savedName,profile.name].filter(Boolean).join(" · ")));
       accounts.append(label);
     }
@@ -135,9 +144,59 @@ export function createModelChecks({invoke,l,profiles,canOpen,cover,uncover,close
   }
   by("checkAll").onclick=()=>{
     chosen[mode]=new Set(profiles().map(profile=>profile.id));
-    renderAccounts();
+    renderAccounts();clearCatalog();
   };
-  by("checkNone").onclick=()=>{chosen[mode].clear();renderAccounts();};
+  by("checkNone").onclick=()=>{chosen[mode].clear();renderAccounts();clearCatalog();};
+  function clearCatalog(){
+    model.replaceChildren(new Option(l("读取后可选择","Load models first"),""));
+    effort.replaceChildren(new Option(l("按网页默认","Use website default"),""));
+    effort.disabled=true;
+    by("checkStart").disabled=true;
+  }
+  async function loadOptions(modelName){
+    const selected=profiles().filter(profile=>chosen[mode].has(profile.id));
+    if(!selected.length){broadcast(l("请先勾选参与检测的环境。","Select profiles first."));return;}
+    scanning=true;
+    lock(false);
+    let common=null;
+    try{
+      for(let i=0;i<selected.length;i++){
+        const profile=selected[i];
+        broadcast(l("正在读取选项","Reading options")+" "+(i+1)+"/"+selected.length+" · "+profile.name);
+        const args=modelName?["check-catalog",profile.id,modelName]:["check-catalog",profile.id];
+        let values;
+        try{values=await invoke(...args);}
+        catch(error){throw Error(profile.name+" · "+(errorText(error)||l("无法读取选项。","Could not read options.")));}
+        if(!Array.isArray(values))throw Error(l("网页没有返回选项。","No options returned."));
+        common=common===null?values:common.filter(value=>values.includes(value));
+        if(!common.length)break;
+      }
+      if(modelName){
+        effort.replaceChildren(new Option(l("按网页默认","Use website default"),""),...common.map(value=>new Option(value,value)));
+        broadcast(common.length?l("已读取所选环境共有的强度。","Shared reasoning levels loaded."):
+          l("没有读到通用强度选项，可使用网页默认。","No shared reasoning options were found. The website default is available."));
+      }else{
+        model.replaceChildren(new Option(l("请选择模型","Choose a model"),""),...common.map(value=>new Option(value,value)));
+        if(common.includes(previousModel)) model.value=previousModel;
+        else if(common.length===1) model.value=common[0];
+        broadcast(common.length?l("已读取所选环境共有的模型。","Shared models loaded."):
+          l("所选环境没有共同的可用模型。","The selected profiles have no shared model."));
+      }
+    }catch(error){
+      broadcast(errorText(error)||l("无法读取网页选项。","Could not read website options."));
+    }finally{
+      scanning=false;lock(false);
+    }
+    if(!modelName && model.value)await loadOptions(model.value);
+  }
+  catalogButton.onclick=()=>{clearCatalog();loadOptions();};
+  model.onchange=()=>{
+    previousModel=model.value;
+    effort.replaceChildren(new Option(l("按网页默认","Use website default"),""));
+    effort.disabled=true;
+    if(model.value) loadOptions(model.value);
+    else lock(false);
+  };
   by("checkModeltool").onclick=async()=>{
     try{await invoke("modeltool");}
     catch{broadcast(l("无法打开 ModelTool。","Could not open ModelTool."));}
@@ -207,47 +266,35 @@ export function createModelChecks({invoke,l,profiles,canOpen,cover,uncover,close
     content.append(actions,details);
   }
 
-  async function show(kind,trigger){
-    if(running || changing)return;
-    if(!page.hidden && kind===mode)return;
-    if(page.hidden){
-      if(!canOpen())return;
-      changing=true;
-      try{await cover();}
-      catch(error){by("notice").textContent=errorText(error)||l("无法打开检测。","Could not open checks.");return;}
-      finally{changing=false;}
-    }
+  function show(kind,trigger){
+    if(running || scanning || page.open)return;
     mode=kind;opener=trigger;
     by("checkTitle").textContent=titles[mode];
     by("checkModeltool").hidden=mode!=="fingerprint";
     by("checkHelp").textContent=mode==="image"
-      ?l("同一个模型和题目依次发送给选中的环境。返回的 SVG 会直接预览并可下载 PNG。","Run the same model and prompt in each selected profile. Preview returned SVG and download PNG.")
-      :l("从 ModelTool 复制一道指纹题，按账号收集完整回答。可分轮运行多道题，再把每份回答粘贴到 ModelTool 分析。","Copy a fingerprint question from ModelTool and collect each profile’s full answer. Run multiple rounds and paste responses into ModelTool to score.");
-    listQuestions();renderAccounts();broadcast("");
+      ?l("先勾选账号，再读取共有模型。每个账号的绘图可预览并下载 PNG。","Select profiles, then load shared models. Preview or download each drawing.")
+      :l("可打开 ModelTool 复制指纹题。选择账号和同一个模型后，可查看并导出全部回答。","Copy a question from ModelTool. Select profiles and a shared model to collect all answers.");
+    listQuestions();renderAccounts();clearCatalog();broadcast("");
     results.replaceChildren(...runs[mode]);
-    page.hidden=false;
-    model.focus();
+    page.showModal();
   }
 
   by("imageCheck").onclick=event=>show("image",event.currentTarget);
   by("fingerprintCheck").onclick=event=>show("fingerprint",event.currentTarget);
-  by("checkClose").onclick=async()=>{
-    if(running||changing)return;
-    changing=true;page.hidden=true;
-    try{await uncover();}
-    catch(error){page.hidden=false;broadcast(errorText(error)||l("无法返回浏览器。","Could not return to the browser."));}
-    finally{changing=false;}
-    if(page.hidden){closed();opener?.focus();}
-  };
+  by("checkClose").onclick=()=>{if(!running && !scanning)page.close();};
+  page.addEventListener("cancel",event=>{if(running || scanning)event.preventDefault();});
+  page.addEventListener("close",()=>opener?.focus());
 
   function lock(isRunning){
     for(const el of form.querySelectorAll("input,textarea,select,button,fieldset"))
-      el.disabled=isRunning;
-    by("checkRemove").disabled=isRunning||!picker.value||picker.value===BUILTIN;
+      el.disabled=isRunning||scanning;
+    effort.disabled=isRunning||scanning||effort.options.length<2;
+    by("checkStart").disabled=scanning||!model.value;
+    by("checkRemove").disabled=isRunning||scanning||!picker.value||picker.value===BUILTIN;
     by("checkStart").hidden=isRunning;
     by("checkStop").hidden=!isRunning;
     by("checkStop").disabled=false;
-    for(const id of ["checkClose","imageCheck","fingerprintCheck"]) by(id).disabled=isRunning;
+    for(const id of ["checkClose","imageCheck","fingerprintCheck"]) by(id).disabled=isRunning||scanning;
   }
 
   by("checkStop").onclick=async()=>{
@@ -259,9 +306,9 @@ export function createModelChecks({invoke,l,profiles,canOpen,cover,uncover,close
   };
   form.onsubmit=async event=>{
     event.preventDefault();
-    if(running)return;
+    if(running||scanning)return;
     const selected=profiles().filter(profile=>chosen[mode].has(profile.id));
-    const draft={model:model.value.trim(),prompt:prompt.value.trim()};
+    const draft={model:model.value,effort:effort.value,prompt:prompt.value.trim()};
     if(!selected.length){broadcast(l("请至少勾选一个浏览器环境。","Select at least one profile."));return;}
     if(!draft.model || !draft.prompt){broadcast(l("请填写模型和题目。","Enter a model and prompt."));return;}
     if(mode==="image"){
@@ -272,7 +319,7 @@ export function createModelChecks({invoke,l,profiles,canOpen,cover,uncover,close
     const group=document.createElement("section");
     group.className="check-run";
     const title=document.createElement("h2");
-    title.textContent=[name.value.trim()||l("自定义题目","Custom question"),draft.model].join(" · ");
+    title.textContent=[name.value.trim()||l("自定义题目","Custom question"),draft.model,draft.effort].filter(Boolean).join(" · ");
     const grid=document.createElement("div");
     grid.className="check-results-grid";
     const cards=selected.map(profile=>resultCard(profile));
@@ -283,7 +330,7 @@ export function createModelChecks({invoke,l,profiles,canOpen,cover,uncover,close
     head.append(title);
     if(mode==="fingerprint"){
       const exportAll=button(l("下载本轮全部回答","Download all responses"),()=>{
-        saveText(JSON.stringify({model:draft.model,prompt:draft.prompt,results:entries},null,2),
+        saveText(JSON.stringify({model:draft.model,effort:draft.effort,prompt:draft.prompt,results:entries},null,2),
           "model-fingerprint-results.json","application/json");
       });
       head.append(exportAll);
@@ -319,5 +366,21 @@ export function createModelChecks({invoke,l,profiles,canOpen,cover,uncover,close
         l("收到 "+complete+" / "+selected.length+" 份回答，"+failed+" 项未返回。",complete+" / "+selected.length+" responses, "+failed+" without a response."));
     }
   };
-  return {get open(){return !page.hidden || changing;}};
+}
+
+function savedProfiles(){
+  try{
+    return JSON.parse(localStorage.getItem("capy.browser.v1")||"[]")
+      .filter(profile=>profile && typeof profile.id==="string" && typeof profile.name==="string" && !profile.archived);
+  }catch{return [];}
+}
+
+const api=window.codexAuth;
+if(api?.platform==="win32" && api.modelCheck){
+  for(const id of ["imageCheck","fingerprintCheck"])document.getElementById(id).hidden=false;
+  createModelChecks({
+    invoke:(...args)=>api.modelCheck(...args),
+    l:(zh,en)=>document.documentElement.lang==="en"?en:zh,
+    profiles:savedProfiles,
+  });
 }
