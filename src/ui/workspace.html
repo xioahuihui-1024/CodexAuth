@@ -16,10 +16,6 @@
     <button id="add"><span>＋</span> <b data-t="add"></b></button>
     <button id="batch" data-t="batch"></button>
     </div>
-    <div class="profile-tools model-check-tools">
-      <button type="button" id="imageCheck"></button>
-      <button type="button" id="fingerprintCheck"></button>
-    </div>
     <input type="search" id="find" autocomplete="off">
     <div class="label"><b data-t="profiles"></b><span id="count"></span></div>
     <nav id="list"></nav>
@@ -106,37 +102,6 @@
         <div id="recipeResults"></div>
         <div class="row"><button class="primary" id="recipeDone" data-t="recipeDone"></button></div>
       </div>
-    </section>
-    <section id="modelCheckPage" hidden aria-labelledby="checkTitle">
-      <div class="check-header">
-        <h1 id="checkTitle"></h1>
-        <button type="button" id="checkModeltool" hidden></button>
-        <button type="button" id="checkClose"></button>
-      </div>
-      <p id="checkHelp"></p>
-      <form id="checkForm">
-        <div class="check-config">
-          <label><span id="checkModelLabel"></span><input id="checkModel" maxlength="90" required autocomplete="off"></label>
-          <label><span id="checkPresetLabel"></span><select id="checkPreset"></select></label>
-        </div>
-        <label><span id="checkNameLabel"></span><input id="checkName" maxlength="70" autocomplete="off"></label>
-        <label><span id="checkPromptLabel"></span><textarea id="checkPrompt" rows="5" maxlength="8000" required></textarea></label>
-        <div class="check-actions">
-          <button type="button" id="checkSave"></button>
-          <button type="button" id="checkRemove"></button>
-        </div>
-        <fieldset>
-          <legend id="checkAccountsLabel"></legend>
-          <div class="check-actions"><button id="checkAll" type="button"></button><button id="checkNone" type="button"></button></div>
-          <div id="checkAccounts"></div>
-        </fieldset>
-        <div class="check-actions">
-          <button type="submit" id="checkStart" class="primary"></button>
-          <button type="button" id="checkStop" hidden></button>
-        </div>
-      </form>
-      <p id="checkProgress" role="status" aria-live="polite"></p>
-      <div id="checkResults"></div>
     </section>
     <section id="welcome">
       <div id="directory" hidden>

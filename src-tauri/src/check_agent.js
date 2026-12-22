@@ -45,35 +45,86 @@ function (input) {
 
   if (input.pollOnly || state.sent) return {state:"sent"};
   if (location.pathname !== "/") return {state:"page-error"};
-  const profile = first('[data-testid="accounts-profile-button"],[data-testid="profile-button"]');
+  const profile = first('[data-testid="accounts-profile-button"],[data-testid="profile-button"],[data-testid="sidebar-profile-button"],button[aria-label="Open profile menu"],button[aria-label="打开个人资料菜单"]');
   if (!profile) return {state:"wait"};
   const editor = first("#prompt-textarea");
-  const picker = first('[data-testid="model-switcher-dropdown-button"]');
-  if (!editor || !usable(picker)) return {state:"wait"};
-  const menu = first('[role="menu"], [role="listbox"]');
+  const namedPicker = () => first('[data-testid="model-switcher-dropdown-button"],[data-testid="model-picker-dropdown-button"]');
+  const effortPicker = () => first('[data-testid="thinking-effort-toggle"],[data-testid="thinking-time-dropdown-button"],[data-testid="reasoning-effort-selector"],[data-testid="composer-thinking-effort-button"],button[aria-label="Thinking level"],button[aria-label="Reasoning level"],button[aria-label="推理强度"],button[aria-label="思考级别"]');
+  if (!editor) return {state:"wait"};
+  if (!state.selected && !usable(namedPicker())) {
+    const trigger=effortPicker();
+    const switchModel=[...document.querySelectorAll('button,[role="button"]')].find(el=>
+      usable(el) && /^(select model|choose model|选择模型|切换模型)$/i.test(label(el)));
+    if (switchModel && !state.openingModel) {state.openingModel=true;switchModel.click();}
+    else if (usable(trigger) && !state.openingEffort) {state.openingEffort=true;trigger.click();}
+  }
+  const picker=namedPicker();
+  const menu = [...document.querySelectorAll('[role="menu"],[role="listbox"]')].filter(visible).at(-1);
+  const options = scope => scope ? [...scope.querySelectorAll('[role="menuitem"],[role="menuitemradio"],[role="option"]')].filter(usable) : [];
+  if (!state.selected && input.catalog && !model) {
+    if (menu && (state.openingModel || usable(picker))) {
+      const choices=options(menu).filter(el=>!el.getAttribute("aria-haspopup") &&
+        !/^(configure|settings|older models|legacy models|auto.switch|配置|设置|旧版模型|自动切换)/i.test(label(el)))
+        .map(label).filter(Boolean);
+      if(choices.length)return {state:"catalog",choices:[...new Set(choices)]};
+    } else if (usable(picker)) {
+      picker.click();
+    }
+    return {state:"wait"};
+  }
+  if (!usable(picker) && !menu && !state.selected) return {state:"wait"};
   if (!state.selected) {
     if (currentMatches(picker) && !menu) {
       state.selected = true;
     } else if (menu) {
-      const options = [...menu.querySelectorAll('[role="menuitem"],[role="menuitemradio"],[role="option"]')].filter(usable);
-      const selected = options.filter(currentMatches);
+      const offered = options(menu);
+      const selected = offered.filter(currentMatches);
       if (selected.length === 1) {
         selected[0].click();
         state.selected = true;
-      } else if (options.length) {
+      } else if (offered.length && (!state.openingEffort || state.openingModel)) {
         return {state:"model-missing"};
       }
       return {state:"wait"};
     } else {
-      picker.click();
+      picker?.click();
       return {state:"wait"};
     }
   }
-  if (menu) return {state:"wait"};
+  if (menu && !state.effortOpened) return {state:"wait"};
   // Refuse a conversation if the app did not apply the chosen model.
   if (!currentMatches(picker)) {
     state.unconfirmedSince ??= Date.now();
     return {state:Date.now()-state.unconfirmedSince>4000?"model-missing":"wait"};
+  }
+
+  if (input.catalog || input.effort) {
+    const effort = effortPicker();
+    const currentEffort = () => normalized(effort?.getAttribute("aria-valuetext") ||
+      effort?.getAttribute("data-effort") || label(effort));
+    if (!state.effortConfirmed) {
+      if (!input.catalog && !menu && currentEffort()===input.effort) {
+        state.effortConfirmed=true;
+      } else if (state.effortChosen && !menu) {
+        state.effortUnconfirmedSince ??= Date.now();
+        return {state:Date.now()-state.effortUnconfirmedSince>3500?"effort-missing":"wait"};
+      } else if (menu && state.effortOpened) {
+        const levels=options(menu);
+        if (input.catalog && levels.length) return {state:"catalog",choices:[...new Set(levels.map(label).filter(Boolean))]};
+        const match=levels.filter(el=>label(el)===input.effort);
+        if (match.length===1 && !state.effortChosen) {state.effortChosen=true;match[0].click();}
+        else if (!input.catalog && levels.length && !state.effortChosen) return {state:"effort-missing"};
+        return {state:"wait"};
+      } else if (!usable(effort)) {
+        return input.catalog?{state:"catalog",choices:[]}:{state:"effort-missing"};
+      } else if (!state.effortOpened) {
+        state.effortOpened=true;
+        effort.click();
+        return {state:"wait"};
+      } else {
+        return {state:"wait"};
+      }
+    }
   }
 
   const currentDraft = () => normalized(editor.value ?? editor.innerText);

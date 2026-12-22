@@ -1,6 +1,7 @@
 {
   "mobileControl": "mobile:control",
   "openWorkspace": "workspace:open",
+  "modelCheck": "workspace:check",
   "radarFeed": "radar:get",
   "tokenLedger": "ledger:get",
   "getVersion": "app:version",

@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="./theme.css" />
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./glass.css" />
+    <link rel="stylesheet" href="./model-checks.css" />
     <link rel="stylesheet" href="./ledger.css" />
     <link rel="stylesheet" href="./radar.css" />
   </head>
@@ -86,6 +87,8 @@
             <button id="ledgerTab" class="page-tab" type="button" role="tab" aria-selected="false" data-i18n="用量">用量</button>
             <button id="radarTab" class="page-tab" type="button" role="tab" aria-selected="false" data-i18n="雷达">雷达</button>
           </div>
+          <button id="imageCheck" class="ghost-btn" hidden></button>
+          <button id="fingerprintCheck" class="ghost-btn" hidden></button>
           <button id="browserBtn" class="ghost-btn" hidden data-i18n="浏览器">浏览器</button>
           <button id="widgetBtn" class="ghost-btn" data-i18n="浮窗">浮窗</button>
           <button id="settingsBtn" class="ghost-btn" aria-haspopup="dialog" data-i18n="设置">设置</button>
@@ -535,6 +538,39 @@
     <script src="./i18n.js"></script>
     <script src="./shared-quota.js"></script>
     <script src="./login-item-ui.js"></script>
+    <dialog id="modelCheckPage" aria-labelledby="checkTitle">
+      <div class="check-header">
+        <h1 id="checkTitle"></h1>
+        <button type="button" id="checkModeltool" hidden></button>
+        <button type="button" id="checkClose"></button>
+      </div>
+      <p id="checkHelp"></p>
+      <form id="checkForm">
+        <div class="check-config">
+          <label><span id="checkModelLabel"></span><select id="checkModel" required></select></label>
+          <label><span id="checkEffortLabel"></span><select id="checkEffort"></select></label>
+          <label><span id="checkPresetLabel"></span><select id="checkPreset"></select></label>
+        </div>
+        <label><span id="checkNameLabel"></span><input id="checkName" maxlength="70" autocomplete="off"></label>
+        <label><span id="checkPromptLabel"></span><textarea id="checkPrompt" rows="5" maxlength="8000" required></textarea></label>
+        <div class="check-actions">
+          <button type="button" id="checkSave"></button>
+          <button type="button" id="checkRemove"></button>
+        </div>
+        <fieldset>
+          <legend id="checkAccountsLabel"></legend>
+          <div class="check-actions"><button id="checkCatalog" type="button"></button><button id="checkAll" type="button"></button><button id="checkNone" type="button"></button></div>
+          <div id="checkAccounts"></div>
+        </fieldset>
+        <div class="check-actions">
+          <button type="submit" id="checkStart" class="primary"></button>
+          <button type="button" id="checkStop" hidden></button>
+        </div>
+      </form>
+      <p id="checkProgress" role="status" aria-live="polite"></p>
+      <div id="checkResults"></div>
+    </dialog>
+    <script type="module" src="./workspace-checks.mjs"></script>
     <script type="module" src="./app.mjs"></script>
     <script src="./updates.js"></script>
     <script src="./glass.js"></script>
