@@ -1,3 +1,5 @@
+import { createModelChecks } from "./workspace-checks.mjs";
+
 const by = id => document.getElementById(id);
 const english = localStorage.getItem("codexauth.language") === "en";
 document.documentElement.lang = english ? "en" : "zh-CN";
@@ -294,7 +296,7 @@ by("editor").onsubmit=e=>{
   else renderState(active);
 };
 function renderState(data){
-  if(recipeBusy) return;
+  if(recipeBusy || modelChecks.open) return;
   const changed=active.id!==data.id || active.live.join()!==data.live.join();
   active=data;
   if(changed) renderList();
@@ -415,7 +417,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollAuth()
 
 const pageCommands = ["zoom","stop-loading","downloads","print-page"];
 async function command(op,...args) {
-  if(recipeBusy) return;
+  if(recipeBusy || modelChecks.open) return;
   if(authorizing && !["resize","status","reload"].includes(op)) return;
   if(busy){
     if(op==="resize") resizePending=true;
@@ -484,6 +486,23 @@ function setRecipeModalLock(locked){
   for(const id of recipeLockIds) by(id).inert=locked;
   by("editor").inert=locked;
 }
+const modelChecks=createModelChecks({
+  invoke, l,
+  profiles:()=>profiles.filter(profile=>!profile.archived).map(profile=>({...profile,savedName:savedName(profile)})),
+  canOpen:()=>!busy && !recipeBusy && !recipeStarting && !authorizing && by("recipePage").hidden,
+  async cover(){
+    busy=true;
+    try { await invoke("check-panel",true); }
+    finally { busy=false; }
+    setRecipeModalLock(true);
+    by("welcome").hidden=true;
+  },
+  async uncover(){
+    await invoke("check-panel",false);
+    setRecipeModalLock(false);
+  },
+  closed:()=>{renderState(active);command("status");},
+});
 function recipeError(error){
   return typeof error==="string"?error:(error&&error.message)||l("无法开始自动任务。","Could not start automation.");
 }
@@ -617,7 +636,7 @@ function updateRecipeInputHint(){
 }
 by("recipeInput").oninput=updateRecipeInputHint;
 async function openRecipeSetup(vaultOnly=false){
-  if(busy||recipeBusy||recipeStarting||authorizing)return;
+  if(busy||recipeBusy||recipeStarting||authorizing||modelChecks.open)return;
   if(active.id){
     try{await invoke("cover");}
     catch{by("notice").textContent=l("请稍后重试。","Try again later.");return;}
@@ -936,7 +955,7 @@ by("recipeStop").onclick=async()=>{
 window.addEventListener("resize",()=>command("resize"));
 setInterval(()=>{if(active.id && !document.hidden && !recipeBusy)command("status");},1200);
 window.codexAuth?.onWorkspaceProfile?.((state)=>{
-  if(!state || !state.id) return;
+  if(!state || !state.id || modelChecks.open) return;
   if(!by("recipeReport").hidden) closeRecipeReport();
   else if(!by("recipePage").hidden) closeRecipeSetup();
   reloadProfilesFromStorage();

@@ -1,5 +1,8 @@
 //! The shell is local Tauri UI. Remote pages are plain WebView2 children, with
 //! no Tauri initialization scripts, commands, custom protocols, or IPC handlers.
+#[path = "workspace_checks.rs"]
+mod checks;
+
 use crate::{Fail, Result};
 use serde_json::{json, Value as V};
 use std::{
@@ -159,6 +162,7 @@ thread_local! {
 }
 
 pub fn close() {
+    checks::close();
     GENERATION.with(|g| g.set(g.get().wrapping_add(1)));
     TABS.with(|t| {
         if let Ok(mut tabs) = t.try_borrow_mut() {
@@ -177,6 +181,7 @@ pub fn valid(a: &V) -> bool {
         return false;
     };
     match a[0].as_str() {
+        Some("check-account" | "check-cancel" | "check-panel" | "modeltool") => checks::valid(args),
         Some("zoom") => {
             args.len() == 2 && a[1].as_u64().is_some_and(|zoom| (50..=200).contains(&zoom))
         }
@@ -404,6 +409,10 @@ fn remove_profile_data(w: &WebviewWindow, id: &str) -> Result<()> {
 }
 
 fn create(w: &WebviewWindow, id: &str) -> Result<Tab> {
+    create_view(w, id, false)
+}
+
+fn create_view(w: &WebviewWindow, id: &str, check_only: bool) -> Result<Tab> {
     let shell = w.state::<crate::desktop::Shell>();
     let base = browser_base(w)?;
     let path = base.join(id);
@@ -427,16 +436,20 @@ fn create(w: &WebviewWindow, id: &str) -> Result<Tab> {
         .with_general_autofill_enabled(false)
         .with_default_context_menus(true)
         .with_navigation_handler(move |url| {
-            let ok = browser_page(&url)
-                || allowed_callback
-                    .borrow()
-                    .as_ref()
-                    .is_some_and(|callback| callback.accepts(&url));
+            let ok = if check_only {
+                url == "about:blank" || checks::chat_url(&url)
+            } else {
+                browser_page(&url)
+                    || allowed_callback
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|callback| callback.accepts(&url))
+            };
             denied.set(!ok);
             ok
         })
         .with_new_window_req_handler(move |url, _| {
-            if browser_page(&url) {
+            if !check_only && browser_page(&url) {
                 return wry::NewWindowResponse::Allow;
             }
             popup.set(true);
@@ -463,6 +476,9 @@ fn create(w: &WebviewWindow, id: &str) -> Result<Tab> {
 
 fn run(w: &WebviewWindow, a: V, tabs: &mut Vec<Tab>) -> Result<V> {
     let op = a[0].as_str().unwrap();
+    if (checks::panel_open() || checks::active()) && !matches!(op, "status" | "resize") {
+        return Err("请先停止模型检测。".into());
+    }
     if recipe_lock().as_ref().is_some_and(RecipeRun::active) && !matches!(op, "status" | "resize") {
         return Err("请先停止自动登录任务。".into());
     }
@@ -579,6 +595,9 @@ fn authorization_command(
     let tab = tab.filter(|t| a[1] == t.id).ok_or("请重新选择环境。")?;
     let url = tab.view.url().unwrap_or_default();
     if a[0] == "authorize" {
+        if checks::panel_open() || checks::active() {
+            return Err("请先关闭模型检测面板。".into());
+        }
         if tab.authorization.is_some()
             || tab.loading.get()
             || !matches!(
@@ -620,6 +639,9 @@ fn authorization_command(
 
 pub async fn action(w: &WebviewWindow, a: V) -> Result<V> {
     match a[0].as_str() {
+        Some("check-account" | "check-cancel" | "check-panel" | "modeltool") => {
+            return checks::action(w, &a).await
+        }
         Some("recipe-start") => return recipe_start(w, a[1].as_str().unwrap(), &a[2]).await,
         Some("recipe-status") => return recipe_status(w).await,
         Some("recipe-stop") => return recipe_stop(),
@@ -1089,6 +1111,9 @@ fn remember_credentials(
 }
 
 async fn recipe_start(w: &WebviewWindow, input: &str, profiles: &V) -> Result<V> {
+    if checks::active() {
+        return Err("请先停止模型检测。".into());
+    }
     let accounts = crate::workspace_recipe::parse_accounts(input)
         .map_err(|error| Fail::from(error.as_str()))?;
     let rows = profiles
@@ -1152,13 +1177,17 @@ async fn recipe_start(w: &WebviewWindow, input: &str, profiles: &V) -> Result<V>
     })
     .await?;
     cleared?;
-    *recipe_lock() = Some(new_recipe(
+    let mut recipe = recipe_lock();
+    if checks::active() || recipe.as_ref().is_some_and(RecipeRun::active) {
+        return Err("已有浏览器任务正在运行。".into());
+    }
+    *recipe = Some(new_recipe(
         accounts,
         profile_ids,
         existing_accounts,
         desktop,
     ));
-    Ok(recipe_state())
+    Ok(recipe_view(recipe.as_ref()))
 }
 
 fn new_recipe(
